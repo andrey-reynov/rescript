@@ -3,6 +3,20 @@ import {ru} from './messages/ru';
 import type {UiLocale} from './locales';
 /** Copy added by the fork. Other locales retain English until translated. */
 export const forkRussian={
+"Description":"Описание",
+"Group or ungroup":"Объединить / разгруппировать",
+"Remove text gaps":"Убрать промежутки текста",
+"Panel":"Панель",
+"Markers":"Маркеры",
+"Add marker":"Добавить маркер",
+"Marker {number}":"Маркер {number}",
+"Go to marker":"Перейти к маркеру",
+"Marker name":"Название маркера",
+"Marker description":"Описание маркера",
+"Marker options":"Параметры маркера",
+"Delete marker":"Удалить маркер",
+"Add markers from the timeline context menu or at the playhead.":"Добавляйте маркеры через контекстное меню таймлайна или в позиции воспроизведения.",
+
 "Text editing":"Редактирование текста",
 "Pause or resume processing":"Пауза или продолжение обработки",
 "Pause or resume detection":"Пауза или продолжение анализа",

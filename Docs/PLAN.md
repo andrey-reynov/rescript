@@ -1,7 +1,7 @@
 # Current plan
 
-The timeline selection, phrase editing, snapping, shortcuts and zoom update is complete. See [Timeline-Selection-and-Snapping.md](Timeline-Selection-and-Snapping.md) for the interaction contract and verification. Earlier completed work remains in [Completed-Plan-Items.md](Completed-Plan-Items.md).
+Editing-tool fixes and markers are complete. See [Editing-Tools-and-Markers.md](Editing-Tools-and-Markers.md) for controls and validation. Earlier work is recorded in [Timeline-Selection-and-Snapping.md](Timeline-Selection-and-Snapping.md) and [Completed-Plan-Items.md](Completed-Plan-Items.md).
 
-## Later — subtitles on video
+## Next update — styled subtitles
 
-- [ ] Display subtitles directly over the video image. Placement, styling, editing and export behavior will be specified by the user later. Do not implement speculative subtitle tools yet.
+- [ ] Add on-video subtitle styling and Resolve-first export. See [Subtitle-Styling-and-Resolve.md](Subtitle-Styling-and-Resolve.md) for padding, colors, outline/shadow, editable timeline export, compatibility fallback and acceptance gates. Implementation is deferred until the next update at the user's request.

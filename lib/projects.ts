@@ -43,6 +43,7 @@ function projectSource(row: {
 export interface ProjectRecord extends ProjectMeta {
   words: Word[];
   phrases?: import("./transcript-schema").PhraseGroup[];
+  markers?: import("./types").ProjectMarker[];
   clipNames?: import("./transcript-schema").ClipName[];
   transcriptView?: import("./transcript-schema").TranscriptView;
   showDeleted: boolean;
@@ -245,7 +246,7 @@ export async function putProject(input: ProjectWrite): Promise<string> {
       : DEFAULT_TRANSCRIPT_LANGUAGE,
     transcriptImportId: input.transcriptImportId,
     words: input.words,
-    phrases:input.phrases??[],clipNames:input.clipNames??[],transcriptView:input.transcriptView??"clips",
+    markers:input.markers??[],phrases:input.phrases??[],clipNames:input.clipNames??[],transcriptView:input.transcriptView??"clips",
     showDeleted: input.showDeleted,
     skipDeletions: input.skipDeletions ?? true,
     silenceSettings:input.silenceSettings,

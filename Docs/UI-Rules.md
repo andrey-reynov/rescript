@@ -36,3 +36,11 @@ Keep menu group headings outside hoverable action rows. In timeline menus, non-f
 ## Timeline selection and shortcuts
 
 Follow [Timeline-Selection-and-Snapping.md](Timeline-Selection-and-Snapping.md). Grouped transcript words share a subtle underline/background while retaining individual word access with Ctrl. Use the shared action registry for configurable shortcut badges; fixed standard commands remain unchanged. Keep deletion handles red and retained clip handles indigo. The text-lane separator supports pointer and keyboard resizing.
+
+## Editing tools update (1.5.5)
+
+Command menus use content width, bounded at 24rem or 90% of the viewport, with a small minimum width. Long single-line labels reveal their clipped tail on hover or keyboard focus; keep a full-text tooltip and respect reduced motion. Value-selection dropdowns retain their full-width controls. Outside dismissal must use capture-phase pointer handling so timeline selection cannot swallow it.
+
+The timeline top edge resizes the text lane: drag upward to enlarge it, downward to reduce it. Keep the divider subtle until hovered/focused. Grouped text shows the same edge controls as words. Ctrl+G defaults to the contextual Group/Ungroup command; custom bindings remain configurable. Remove text gaps extends selected text only, never creates media cuts.
+
+Use the panel dropdown to switch between Transcript and Markers. Marker rows show number, source time, editable name and description, and a regular action menu. The timeline shows a compact marker glyph with a name tooltip. Markers are source-time bookmarks, independent of transcript word IDs and speaker labels.

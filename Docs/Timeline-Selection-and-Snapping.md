@@ -35,3 +35,7 @@ GitHub issues #1–#8 were reviewed against implementation and prior acceptance 
 Subtitles over the video remain deferred in PLAN.md. Finishing stays in an NLE.
 
 Release verification: production UI and Electron builds and the Windows x64/ARM64 NSIS installer completed successfully for 1.5.4. Final test-profile runtime confirmed pointer lane resizing from 40 to 56 pixels, reserved/duplicate shortcut rejection, and the rebound action. GitHub issues #1–#8 are confirmed closed.
+
+## Later revision
+
+[Editing-Tools-and-Markers.md](Editing-Tools-and-Markers.md) supersedes the snapping, grouping shortcut and lane-resize behavior with the 1.5.5 changes.

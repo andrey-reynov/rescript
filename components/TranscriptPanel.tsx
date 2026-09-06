@@ -1,4 +1,6 @@
 "use client";
+import MarkersPanel from "./MarkersPanel";
+import Dropdown from "./Dropdown";
 
 import { useVirtualizer, defaultRangeExtractor } from "@tanstack/react-virtual";
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -405,6 +407,7 @@ export default function TranscriptPanel() {
     if(isCompositionKey(e.nativeEvent))return;
     if(e.key==='Enter'){e.preventDefault();e.stopPropagation();useEditorStore.getState().splitBeforeSelection();}
   };
+  const [panel,setPanel]=useState('transcript');
   const busy = status === "preparing" || status === "transcribing";
 
   return (
@@ -415,10 +418,8 @@ export default function TranscriptPanel() {
       {/* Floats above the scroller rather than sticking inside it, so the
           rubber-band overscroll only carries the transcript, not the bar. */}
       <div className="absolute inset-x-0 top-0 z-10 flex h-10 items-center gap-2 border-b border-zinc-100/80 bg-white/75 px-3 backdrop-blur-md sm:px-4 dark:border-zinc-800/80 dark:bg-zinc-900/75">
-        <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
-          {t("transcript.header")}
-        </span>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="w-40 shrink-0"><Dropdown label={f('Panel')} value={panel} options={[{value:'transcript',label:t('transcript.header')},{value:'markers',label:f('Markers')}]} onChange={setPanel}/></div>
+        <div style={{display:panel==='markers'?'none':undefined}} className="ml-auto flex items-center gap-2">
           {deletedCount > 0 && (
             <span className="rounded-md bg-red-50 px-2 py-0.5 text-[9px] font-medium text-red-600 line-clamp-1 line-through dark:bg-red-950/40 dark:text-red-400">
               {t(
@@ -442,7 +443,9 @@ export default function TranscriptPanel() {
         </div>
       </div>
 
+      {panel==='markers'&&<MarkersPanel/>}
       <div
+        style={{display:panel==='markers'?'none':undefined}}
         ref={scrollRef}
         onMouseDownCapture={event=>{if(event.button!==0)return;const word=(event.target as HTMLElement).closest<HTMLElement>('[data-wid]');if(word){dragAnchorRef.current=Number(word.dataset.wid);setDragAnchor(dragAnchorRef.current);}}}
         className="scrollbar-none relative min-h-0 flex-1 overflow-y-auto pt-10 scroll-pt-10"
@@ -618,6 +621,7 @@ export default function TranscriptPanel() {
         {id:'realign',label:f('Realign selected text'),icon:<RotateCcw size={13}/>,disabled:status!=='ready'||!useEditorStore.getState().projectId||['running','preparing'].includes(useEditorStore.getState().jobState??''),run:contextRun(()=>{const state=useEditorStore.getState();setRealignment({selection:alignmentSelection(words,selectedWordIds,blocks),projectId:state.projectId!});})},
         {id:'split',label:f('Split clip'),icon:<Merge size={13}/>,shortcut:'Enter',disabled:status!=='ready',run:()=>{useEditorStore.getState().splitBeforeSelection();}},
         {id:'group',label:f('Group into phrase'),icon:<Merge size={13}/>,disabled:selectedWordIds.length<2,run:contextRun(()=>useEditorStore.getState().groupSelectedPhrase())},
+        {id:'close-text-gaps',label:f('Remove text gaps'),icon:<Merge size={13}/>,disabled:selectedWordIds.length<2,run:()=>useEditorStore.getState().closeSelectedTextGaps()},
         {id:'ungroup',label:f('Ungroup'),icon:<Merge size={13}/>,run:()=>useEditorStore.getState().ungroupSelectedPhrase()},
       ]}/>}
       {realignment&&<RealignSelection {...realignment} onClose={()=>{setRealignment(null);containerRef.current?.closest<HTMLElement>('[data-transcript-editor]')?.focus({preventScroll:true});}}/>}

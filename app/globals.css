@@ -144,3 +144,7 @@ body {
 .dark .scrollbar-thin::-webkit-scrollbar-thumb {
   background: #52525b;
 }
+
+@keyframes menu-label-pan { 0%,15% { transform:translateX(0); } 85%,100% { transform:translateX(var(--label-shift)); } }
+button:hover .menu-label-scroll, button:focus-visible .menu-label-scroll { animation:menu-label-pan var(--label-duration) ease-in-out infinite alternate; }
+@media (prefers-reduced-motion:reduce) { .menu-label-scroll { animation:none !important; } }
