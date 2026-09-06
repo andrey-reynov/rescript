@@ -44,3 +44,5 @@ Command menus use content width, bounded at 24rem or 90% of the viewport, with a
 The timeline top edge resizes the text lane: drag upward to enlarge it, downward to reduce it. Keep the divider subtle until hovered/focused. Grouped text shows the same edge controls as words. Ctrl+G defaults to the contextual Group/Ungroup command; custom bindings remain configurable. Remove text gaps extends selected text only, never creates media cuts.
 
 Use the panel dropdown to switch between Transcript and Markers. Marker rows show number, source time, editable name and description, and a regular action menu. The timeline shows a compact marker glyph with a name tooltip. Markers are source-time bookmarks, independent of transcript word IDs and speaker labels.
+
+Silence detection is marked Experimental in its dialog and timeline menu. Show detected regions is a checkmark toggle in the timeline menu and the same saved preference as the dialog checkbox. Hiding overlays retains analysis and media edits; the command can be assigned a custom shortcut.

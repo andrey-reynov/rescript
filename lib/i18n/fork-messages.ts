@@ -3,6 +3,7 @@ import {ru} from './messages/ru';
 import type {UiLocale} from './locales';
 /** Copy added by the fork. Other locales retain English until translated. */
 export const forkRussian={
+"Silence detection (Experimental)":"Поиск тишины (экспериментально)",
 "Description":"Описание",
 "Group or ungroup":"Объединить / разгруппировать",
 "Remove text gaps":"Убрать промежутки текста",

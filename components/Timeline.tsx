@@ -791,7 +791,8 @@ export default function Timeline() {
             {id:'close-text-gaps',label:f('Remove text gaps'),icon:<Merge size={13}/>,disabled:selectedWordIds.length<2,run:()=>useEditorStore.getState().closeSelectedTextGaps()},
         {id:'ungroup',label:f('Ungroup'),icon:<SquareSplitHorizontal size={13}/>,disabled:!ready||!selectedWordIds.length,run:()=>useEditorStore.getState().ungroupSelectedPhrase()},
             {id:'skip-deletions',label:f('Skip deletion areas'),icon:<Play size={13}/>,checked:skipDeletions,favoritable:false,run:()=>useEditorStore.getState().toggleSkipDeletions()},
-            {id:'silence',label:f('Silence detection'),icon:<AudioLines size={13}/>,run:openSilence},
+            {id:'silence',label:f('Silence detection (Experimental)'),icon:<AudioLines size={13}/>,run:openSilence},
+            {id:'silence-overlays',label:f('Show detected regions'),icon:<AudioLines size={13}/>,checked:silenceSettings.visible,favoritable:false,run:()=>useEditorStore.getState().setSilenceSettings({visible:!silenceSettings.visible})},
             {id:'retranscribe',label:f('Retranscribe'),icon:<AudioLines size={13}/>,disabled:retranscribe.disabled,run:retranscribe.open},
           ]}/>}</RetranscribeSelection>}</SilenceControls>
 
