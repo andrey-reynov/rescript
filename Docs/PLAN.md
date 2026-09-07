@@ -1,6 +1,6 @@
 # Current plan
 
-Editing-tool fixes and markers are complete. See [Editing-Tools-and-Markers.md](Editing-Tools-and-Markers.md) for controls and validation. Earlier work is recorded in [Timeline-Selection-and-Snapping.md](Timeline-Selection-and-Snapping.md) and [Completed-Plan-Items.md](Completed-Plan-Items.md).
+Editing-tool fixes, markers and the [phrase timing/playhead revision](Phrase-Timing-and-Playhead.md) are complete. See [Editing-Tools-and-Markers.md](Editing-Tools-and-Markers.md) for controls and validation. Earlier work is recorded in [Timeline-Selection-and-Snapping.md](Timeline-Selection-and-Snapping.md) and [Completed-Plan-Items.md](Completed-Plan-Items.md).
 
 ## Next update — styled subtitles
 

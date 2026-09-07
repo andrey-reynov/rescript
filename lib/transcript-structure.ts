@@ -95,3 +95,11 @@ export function timelineWordBlocks(words:Word[],groups:PhraseGroup[],blocks:Tran
   return [{...word,start:members.reduce((time,member)=>Math.min(time,member.start),Infinity),end:members.reduce((time,member)=>Math.max(time,member.end),-Infinity),speaker:members.every(member=>member.speaker===word.speaker)?word.speaker:-1,text:members.map(member=>member.text).join(' '),memberIds:group.wordIds,members}];
  });
 }
+
+/** Replace internal timing with equal slots; original alignment remains provenance only. */
+export function spacePhraseWords(words:Word[],ids:number[],start:number,end:number):Word[]{
+ const selected=new Set(ids),members=words.filter(w=>selected.has(w.id));
+ if(!members.length||!Number.isFinite(start)||!Number.isFinite(end)||end<=start)return words;
+ const slots=new Map(members.map((w,i)=>[w.id,{start:start+(end-start)*i/members.length,end:start+(end-start)*(i+1)/members.length}]));
+ return words.map(w=>{const slot=slots.get(w.id);return slot?{...w,...slot,correction:w.correction?{...w.correction,timing:'approximate'}:{sourceWordIds:[w.id],sourceStart:w.start,sourceEnd:w.end,originalText:w.text,timing:'approximate'}}:w;});
+}

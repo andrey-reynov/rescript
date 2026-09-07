@@ -29,3 +29,7 @@ Markers are bookmarks in this update; subtitle export and NLE marker export are 
 - During one actual deletion-edge drag, pointer offsets of 0, +9, -9 and +13 pixels all retained the snap at 6.545 seconds.
 - A 200 px test viewport constrained the command menu to 180 px. The long label had 35 px overflow and its hover transform moved about 31.6 px, exposing its tail.
 - Production UI/Electron builds and the Windows x64/ARM64 installer completed successfully as version 1.5.5. Runtime tests used an isolated profile; its edited fixture was restored afterward. User media and installed projects were not changed.
+
+## Current 1.5.6 revision
+
+Follow [Phrase-Timing-and-Playhead.md](Phrase-Timing-and-Playhead.md) for current timeline seeking, evenly redistributed group timing, full-phrase resizing, playhead following, silence-toggle placement and the button-style panel selector. It supersedes conflicting older behavior in this document.

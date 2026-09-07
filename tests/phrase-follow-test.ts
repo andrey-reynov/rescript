@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {useEditorStore as store} from '../lib/store';
+import {playheadScroll} from '../lib/timeline-tools';
+const words=[{id:1,text:'one',start:1,end:1.1,speaker:0,deleted:false},{id:2,text:'two',start:1.3,end:2.7,speaker:0,deleted:false},{id:3,text:'three',start:3,end:4,speaker:0,deleted:false}];
+store.setState({words,duration:8,markers:[],phrases:[],manualCuts:[],sceneBoundaries:[],past:[],future:[],selectedWordIds:[1,2,3],gestureActive:false});
+store.getState().groupSelectedPhrase();assert.deepEqual(store.getState().words.map(w=>[w.start,w.end]),[[1,2],[2,3],[3,4]]);
+assert.deepEqual(store.getState().words.map(w=>[w.correction?.sourceStart,w.correction?.sourceEnd]),[[1,1.1],[1.3,2.7],[3,4]]);
+store.getState().undo();assert.deepEqual(store.getState().words,words,'Undo recovers original irregular alignment');store.getState().redo();
+store.getState().beginGesture();store.getState().adjustPhraseBounds([1,2,3],1,1.3);store.getState().adjustPhraseBounds([1,2,3],1,1.06);store.getState().endGesture();
+const compressed=store.getState().words;assert.ok(Math.abs(compressed[2].end-1.06)<1e-9);for(const w of compressed)assert.ok(Math.abs(w.end-w.start-.02)<1e-9,'Old word durations cannot constrain phrase shrinking');
+store.getState().undo();assert.equal(store.getState().words[2].end,4,'Whole drag is one undo step');store.getState().redo();store.getState().selectWordRange([1,2,3]);store.getState().ungroupSelectedPhrase();assert.equal(store.getState().phrases.length,0);for(const w of store.getState().words)assert.ok(Math.abs(w.end-w.start-.02)<1e-9);
+store.getState().undo();assert.equal(store.getState().phrases.length,1);assert.deepEqual(store.getState().words,compressed);
+assert.equal(playheadScroll(950,0,1000,4000,'edge'),46);assert.equal(playheadScroll(100,400,1000,4000,'edge'),4);
+assert.equal(playheadScroll(950,0,1000,4000,'center'),450);assert.equal(playheadScroll(0,400,1000,4000,'center'),0);assert.equal(playheadScroll(4000,0,1000,4000,'center'),3000);
+assert.equal(playheadScroll(500,100,1000,4000,'edge'),100,'Keep viewport stable inside padded bounds');
+console.log('Grouping replaces alignment, free phrase shrinking, even ungroup, exact undo and playhead modes passed.');

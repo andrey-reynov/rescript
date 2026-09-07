@@ -3,6 +3,8 @@ import {ru} from './messages/ru';
 import type {UiLocale} from './locales';
 /** Copy added by the fork. Other locales retain English until translated. */
 export const forkRussian={
+"Center playhead":"Центрировать курсор",
+"Off: follow at the edge with padding":"Выключено: следовать у края с отступом",
 "Silence detection (Experimental)":"Поиск тишины (экспериментально)",
 "Description":"Описание",
 "Group or ungroup":"Объединить / разгруппировать",

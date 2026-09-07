@@ -11,7 +11,7 @@ store.getState().adjustWordBounds(1,2,3.5);
 const units=timelineWordBlocks(store.getState().words,store.getState().phrases,transcriptBlocks(store.getState().words,[],[],9));assert.equal(units[0].end,3.5);
 store.getState().toggleSelectedPhrase();assert.equal(store.getState().phrases.length,0);assert.equal(store.getState().words[1].end,3.5,'Ungroup keeps timing edits');
 store.getState().toggleSelectedPhrase();store.getState().selectWordRange([0,1,2]);const cuts=store.getState().manualCuts;
-store.getState().closeSelectedTextGaps();assert.equal(store.getState().words[1].end,4);assert.equal(store.getState().words[0].end,1,'Do not fill internal group gaps');assert.strictEqual(store.getState().manualCuts,cuts);assert.equal(store.getState().words[2].end,5);assert.equal(store.getState().words[1].correction?.sourceEnd,3.5);
+store.getState().closeSelectedTextGaps();assert.equal(store.getState().words[1].end,4);assert.equal(store.getState().words[0].end,1.75,'Do not alter internal group spacing');assert.strictEqual(store.getState().manualCuts,cuts);assert.equal(store.getState().words[2].end,5);assert.equal(store.getState().words[1].correction?.sourceEnd,3);
 store.getState().undo();assert.equal(store.getState().words[1].end,3.5);store.getState().redo();assert.equal(store.getState().words[1].end,4);
 store.setState({words,phrases:[],manualCuts:[{id:1,start:1.2,end:1.8}],selectedWordIds:[0,1]});store.getState().closeSelectedTextGaps();assert.equal(store.getState().words[0].end,1,'Never extend text through a deletion');
 store.setState({words,manualCuts:[],sceneBoundaries:[{id:1,time:1.5}],selectedWordIds:[0,1]});store.getState().closeSelectedTextGaps();assert.equal(store.getState().words[0].end,1,'Never cross a clip boundary');

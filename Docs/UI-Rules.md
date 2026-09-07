@@ -46,3 +46,7 @@ The timeline top edge resizes the text lane: drag upward to enlarge it, downward
 Use the panel dropdown to switch between Transcript and Markers. Marker rows show number, source time, editable name and description, and a regular action menu. The timeline shows a compact marker glyph with a name tooltip. Markers are source-time bookmarks, independent of transcript word IDs and speaker labels.
 
 Silence detection is marked Experimental in its dialog and timeline menu. Show detected regions is a checkmark toggle in the timeline menu and the same saved preference as the dialog checkbox. Hiding overlays retains analysis and media edits; the command can be assigned a custom shortcut.
+
+## Current 1.5.6 revision
+
+Follow [Phrase-Timing-and-Playhead.md](Phrase-Timing-and-Playhead.md) for current timeline seeking, evenly redistributed group timing, full-phrase resizing, playhead following, silence-toggle placement and the button-style panel selector. It supersedes conflicting older behavior in this document.

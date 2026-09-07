@@ -1,6 +1,6 @@
 "use client";
 import SilenceControls from './SilenceControls';
-import {stickySnap,useTimelinePreferences,setTimelinePreferences} from '@/lib/timeline-tools';
+import {playheadScroll,stickySnap,useTimelinePreferences,setTimelinePreferences} from '@/lib/timeline-tools';
 import {silenceDetections,detectionCuts,type DetectionRange} from '@/lib/silence-analysis';
 
 import {
@@ -100,7 +100,7 @@ type DragKind =
   | {type:"marquee";startX:number;startY:number;baseIds:number[]}
   | {type:"lane-height";startY:number;height:number}
   | {type:"deletion";edge:"start"|"end";start:number;end:number;lo:number;hi:number}
-  | { type: "word"; wordId: number; edge: "start" | "end"; origStart: number; origEnd: number }
+  | { type: "word"; wordId: number; memberIds?:number[]; ownEdges?:number[]; edge: "start" | "end"; origStart: number; origEnd: number }
   /**
    * `time` tracks where the dragged edge currently sits (mutated as the drag
    * moves); `lo`/`hi` bound it to this clip and the gap next to it, so an edge
@@ -179,7 +179,7 @@ export default function Timeline() {
 
   const fitPps = duration > 0 && width > 0 ? width / duration : 50;
   const pps = fitPps * Math.min(zoom,MAX_ZOOM);
-  const totalWidth = Math.max(width, duration * pps);
+  const totalWidth = Math.max(width, duration * pps + Math.max(96,width/2));
   const ready = status === "ready" && duration > 0;
   // Clip delete is for a clip-body click (no word selection). Clicking a word
   // also selects its clip for trim handles — don't treat that as "delete clip".
@@ -393,25 +393,8 @@ export default function Timeline() {
     WORDBAR_H,
   ]);
 
-  // Panning or zooming during playback hands the window to the user until the
-  // next play/pause: `scrollLeft` the follow effect did not write is theirs.
-  const userScrolledRef = useRef(false);
-  const autoScrollRef = useRef<number | null>(null);
-  useEffect(() => {
-    userScrolledRef.current = false;
-  }, [playing]);
-
-  // Keep the playhead visible while playing.
-  useEffect(() => {
-    if (!playing || userScrolledRef.current) return;
-    const el = scrollRef.current;
-    if (!el) return;
-    const px = currentTime * pps;
-    if (px < el.scrollLeft + 24 || px > el.scrollLeft + width - 96) {
-      el.scrollLeft = Math.max(0, px - 96);
-      autoScrollRef.current = el.scrollLeft;
-    }
-  }, [currentTime, playing, pps, width]);
+  // Re-follow every playback tick and explicit seek; manual panning never disables follow.
+  useEffect(()=>{const el=scrollRef.current;if(!el||dragging)return;el.scrollLeft=playheadScroll(currentTime*pps,el.scrollLeft,width,totalWidth,preferences.followMode);},[currentTime,playing,pps,width,totalWidth,preferences.followMode,dragging]);
 
   // Shift + wheel pans anywhere over the timeline, including its toolbar.
   // Unmodified wheel/pinch keeps pointer-anchored zoom over the track.
@@ -425,7 +408,6 @@ export default function Timeline() {
         e.preventDefault();
         const unit=e.deltaMode===1?16:e.deltaMode===2?el.clientWidth:1;
         const delta=Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY;
-        userScrolledRef.current=true;autoScrollRef.current=null;
         el.scrollLeft+=delta*unit;
         return;
       }
@@ -519,7 +501,7 @@ export default function Timeline() {
       }
       if(drag&&drag.type!=="seek"&&preferences.snapping){
         dragSnapTargets.current??=snapCandidates;
-        const excluded=drag.type==='word'?[drag.origStart,drag.origEnd]:drag.type==='deletion'?[drag.start,drag.end]:[drag.time];
+        const excluded=drag.type==='word'?(drag.ownEdges??[drag.origStart,drag.origEnd]):drag.type==='deletion'?[drag.start,drag.end]:[drag.time];
         const lo=drag.type==='word'?(drag.edge==='start'?0:drag.origStart+.02):drag.lo;
         const hi=drag.type==='word'?(drag.edge==='end'?duration:drag.origEnd-.02):drag.hi;
         const snapped=stickySnap(t,dragSnapTargets.current,pps,lo,hi,excluded,snapLatch.current);t=snapped.time;snapLatch.current=snapped.latched;
@@ -549,6 +531,7 @@ export default function Timeline() {
         store.resizeDeletion({start:drag.start,end:drag.end},range);drag.start=range.start;drag.end=range.end;return;
       }
       if (drag.type === "word") {
+        if(drag.memberIds){store.adjustPhraseBounds(drag.memberIds,drag.edge==='start'?Math.min(t,drag.origEnd-.02):drag.origStart,drag.edge==='end'?Math.max(t,drag.origStart+.02):drag.origEnd);return;}
         if (drag.edge === "start") {
           store.adjustWordBounds(drag.wordId, t, drag.origEnd);
         } else {
@@ -638,8 +621,10 @@ export default function Timeline() {
         type: "word",
         wordId: word.id,
         edge,
-        origStart: word.start,
-        origEnd: word.end,
+        origStart: block.members&&block.members.length>1?block.start:word.start,
+        origEnd: block.members&&block.members.length>1?block.end:word.end,
+        memberIds:block.members&&block.members.length>1?block.members.map(w=>w.id):undefined,
+        ownEdges:block.members?.flatMap(w=>[w.start,w.end]),
       };
       setDragging(true);
     },
@@ -792,7 +777,7 @@ export default function Timeline() {
         {id:'ungroup',label:f('Ungroup'),icon:<SquareSplitHorizontal size={13}/>,disabled:!ready||!selectedWordIds.length,run:()=>useEditorStore.getState().ungroupSelectedPhrase()},
             {id:'skip-deletions',label:f('Skip deletion areas'),icon:<Play size={13}/>,checked:skipDeletions,favoritable:false,run:()=>useEditorStore.getState().toggleSkipDeletions()},
             {id:'silence',label:f('Silence detection (Experimental)'),icon:<AudioLines size={13}/>,run:openSilence},
-            {id:'silence-overlays',label:f('Show detected regions'),icon:<AudioLines size={13}/>,checked:silenceSettings.visible,favoritable:false,run:()=>useEditorStore.getState().setSilenceSettings({visible:!silenceSettings.visible})},
+            {id:'follow-playhead',label:f('Center playhead'),icon:<Play size={13}/>,checked:preferences.followMode==='center',favoritable:false,title:f('Off: follow at the edge with padding'),run:()=>setTimelinePreferences({followMode:preferences.followMode==='center'?'edge':'center'})},
             {id:'retranscribe',label:f('Retranscribe'),icon:<AudioLines size={13}/>,disabled:retranscribe.disabled,run:retranscribe.open},
           ]}/>}</RetranscribeSelection>}</SilenceControls>
 
@@ -840,9 +825,6 @@ export default function Timeline() {
           ref={scrollRef}
           onScroll={(e) => {
             const next = e.currentTarget.scrollLeft;
-            if (autoScrollRef.current == null || Math.abs(next - autoScrollRef.current) > 1)
-              userScrolledRef.current = true;
-            autoScrollRef.current = null;
             setScrollLeft(next);
           }}
           onContextMenu={openContext}
@@ -1017,7 +999,7 @@ export default function Timeline() {
                   }
                   onPointerDown={(e) => {
                     if(e.button!==0||(e.target as HTMLElement).dataset.edge)return;e.stopPropagation();
-                    const store=useEditorStore.getState();if(e.ctrlKey||e.metaKey||e.altKey)return;store.selectWordRange(w.memberIds,e.shiftKey);
+                    const store=useEditorStore.getState();if(e.ctrlKey||e.metaKey||e.altKey)return;store.selectWordRange(w.memberIds,e.shiftKey);if(!e.shiftKey)store.seekTo(w.start);
                   }}
                 >
                   {partiallySelected&&selectedMembers.map(member=><span key={member.id} className="pointer-events-none absolute inset-y-0 bg-indigo-400/25" style={{left:`${100*(member.start-w.start)/(w.end-w.start)}%`,width:`${100*(member.end-member.start)/(w.end-w.start)}%`}}/>)}
