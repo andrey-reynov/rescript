@@ -1,4 +1,8 @@
 "use client";
+import Dropdown from './Dropdown';
+import {sourceCaptions,editedCaptions,captionFps,captionFile,captionIntervals} from '@/lib/captions';
+import {captionFontAvailable,prepareCaptionTitles} from '@/lib/caption-render';
+import {downloadTimelineBlob,supportsCaptionTitles} from '@/lib/serializeTimeline';
 import { isReferencedMedia, readReferencedMedia } from "@/lib/media-input";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -84,6 +88,9 @@ export default function ExportDialog() {
   const mediaKind = useEditorStore((s) => s.mediaKind);
   const duration = useEditorStore((s) => s.duration);
   const words = useEditorStore((s) => s.words);
+  const phrases=useEditorStore(s=>s.phrases),splits=useEditorStore(s=>s.sceneBoundaries),captionSettings=useEditorStore(s=>s.captionSettings);
+  const [burnCaptions,setBurnCaptions]=useState(false),[includeCaptions,setIncludeCaptions]=useState(false);
+  const [captionRate,setCaptionRate]=useState('30');
   const speakers = useEditorStore((s) => s.speakers);
   const hasAudioTrack = useEditorStore((s) => s.hasAudio);
   const status = useEditorStore((s) => s.status);
@@ -107,6 +114,7 @@ export default function ExportDialog() {
     }catch(e){return {plan:null,error:e instanceof Error?e.message:'Invalid audio layout.'};}
   },[sourceAudio,audioMode,timelineFormat]);
   const isAudioProject = mediaKind === "audio";
+  const editableCaptions=!audioPlan.error&&supportsCaptionTitles(timelineFormat,{withVideo:!isAudioProject,withAudio:hasAudioTrack,sourceAudio:sourceAudio??undefined,audioExportMode:audioMode});
   const [readingSource,setReadingSource]=useState(false);
   const [tab, setTab] = useState<ExportTab>("video");
   const [videoFormat, setVideoFormat] = useState<VideoExportFormat>("mp4");
@@ -122,6 +130,7 @@ export default function ExportDialog() {
   const [error, setError] = useState<string | null>(null);
 
   const cuts = useCutRanges();
+  const captionCues=useMemo(()=>sourceCaptions(words,phrases,cuts,splits,duration),[words,phrases,cuts,splits,duration]);
   const editedDuration = useMemo(
     () => getEditedDuration(cuts, duration),
     [cuts, duration]
@@ -160,7 +169,7 @@ export default function ExportDialog() {
     }).catch(e=>{if(!cancelled)setAudioInspection({file:videoFile,progress:null,error:e instanceof Error?e.message:'Audio inspection failed.'});});
     return ()=>{cancelled=true;};
   },[open,activeTab,videoFile,sourceAudio]);
-  const nleExtension=timelineFormat==='resolve'&&audioPlan.plan?.tracks.length===1&&audioPlan.plan.tracks[0].channels.length>1?'fcpxml':TIMELINE_FORMATS.find(f=>f.value===timelineFormat)?.ext??'xml';
+  const nleExtension=includeCaptions&&editableCaptions?'fcpxml':timelineFormat==='resolve'&&audioPlan.plan?.tracks.length===1&&audioPlan.plan.tracks[0].channels.length>1?'fcpxml':TIMELINE_FORMATS.find(f=>f.value===timelineFormat)?.ext??'xml';
 
   const baseName = videoFile
     ? videoFile.name.replace(/\.[^.]+$/, "")
@@ -238,16 +247,21 @@ export default function ExportDialog() {
       setReadingSource(isReferencedMedia(videoFile));
       const input=isReferencedMedia(videoFile)?await readReferencedMedia(videoFile,setProgress):videoFile;
       setReadingSource(false);setProgress(0);
-      const keeps = getKeepRanges(cuts, duration);
+      const rawKeeps = getKeepRanges(cuts, duration);
+      const fps=captionFps(captionRate);
+      const keeps=activeTab==='video'&&burnCaptions?rawKeeps.map(r=>({start:Math.round(r.start*fps)/fps,end:(Math.round(r.start*fps)+Math.round((r.end-r.start)*fps))/fps})).filter(r=>r.end>r.start):rawKeeps;
+      const exportDuration=keeps.reduce((n,r)=>n+r.end-r.start,0);
+      const video=useEditorStore.getState().videoEl as HTMLVideoElement|null;
       const blob =
         activeTab === "audio"
           ? await exportAudio(input, keeps, editedDuration, setProgress, {
               format: audioFormat,
             })
-          : await exportVideo(input, keeps, editedDuration, setProgress, {
+          : await exportVideo(input, keeps, exportDuration, setProgress, {
               withAudio: hasAudioTrack,
               format: videoFormat,
               resolution,
+              captions:burnCaptions?{cues:editedCaptions(captionCues,rawKeeps,fps),settings:captionSettings,width:video?.videoWidth||1920,height:video?.videoHeight||1080,fps}:undefined,
             });
       const prev = useEditorStore.getState().exportUrl;
       if (prev) URL.revokeObjectURL(prev);
@@ -273,6 +287,7 @@ export default function ExportDialog() {
     editedDuration,
     audioFormat,
     videoFormat,
+    burnCaptions,captionCues,captionSettings,captionRate,
     resolution,
     setStatus,
     setExportUrl,
@@ -283,7 +298,10 @@ export default function ExportDialog() {
       if (!hasWords) return;
       const format = kind === "transcript" ? transcriptFormat : subtitleFormat;
       try {
-        downloadTranscript(words, format, baseName, {
+        if(kind==='subtitles'){
+          const cues=editedCaptions(captionCues,getKeepRanges(cuts,duration),captionFps(captionRate));
+          downloadTimelineBlob(captionFile(captionIntervals(cues,getKeepRanges(cuts,duration).reduce((n,r)=>n+Math.round((r.end-r.start)*captionFps(captionRate))/captionFps(captionRate),0)),subtitleFormat),`${baseName}.captions.${subtitleFormat}`,'text/plain');
+        }else downloadTranscript(words, format, baseName, {
           duration,
           cuts,
           speakers,
@@ -296,6 +314,7 @@ export default function ExportDialog() {
     },
     [
       hasWords,
+      captionCues,captionRate,
       words,
       speakers,
       transcriptFormat,
@@ -333,7 +352,9 @@ export default function ExportDialog() {
         audioExportMode:audioMode,
         width,
         height,
+        captions:includeCaptions&&editableCaptions?prepareCaptionTitles(captionIntervals(editedCaptions(captionCues,keeps,captionFps(timelineFrameRate)),keeps.reduce((n,r)=>n+Math.round((r.end-r.start)*captionFps(timelineFrameRate))/captionFps(timelineFrameRate),0)),captionSettings,width,height):undefined,
       });
+      if(includeCaptions){const cues=editedCaptions(captionCues,keeps,captionFps(timelineFrameRate));downloadTimelineBlob(captionFile(captionIntervals(cues,keeps.reduce((n,r)=>n+Math.round((r.end-r.start)*captionFps(timelineFrameRate))/captionFps(timelineFrameRate),0)),'srt'),`${baseName}.captions.srt`,'text/plain');}
 
     } catch (err) {
       setError(err instanceof Error ? err.message : en["error.timelineExport"]);
@@ -348,7 +369,7 @@ export default function ExportDialog() {
     timelineFrameRate,
     baseName,
     isAudioProject,
-    sourceAudio, audioMode, audioPlan.error,
+    sourceAudio, audioMode, audioPlan.error,includeCaptions,captionCues,editableCaptions,captionSettings,
   ]);
 
   if (!open) return null;
@@ -461,6 +482,11 @@ export default function ExportDialog() {
           </div>
         )}
 
+        {activeTab==='video'&&<div className="mb-4 space-y-2 text-xs">
+          <label className="flex items-center gap-2"><input type="checkbox" checked={burnCaptions} disabled={dialogBusy||!captionCues.length} onChange={e=>{setBurnCaptions(e.target.checked);clearMediaExport();}}/>Burn in captions</label>
+          {burnCaptions&&<><p className="text-zinc-500">Uses the caption style and safe zone. Text becomes part of the video; original media stays unchanged.</p><Dropdown label="Caption export frame rate" value={captionRate} options={TIMELINE_FRAME_RATES} onChange={value=>{setCaptionRate(value);clearMediaExport();}}/></>}
+        </div>}
+        {(burnCaptions||includeCaptions)&&!captionFontAvailable(captionSettings.fontFamily)&&<p className="mb-3 text-xs text-amber-600">{captionSettings.fontFamily} is unavailable. Burn-in uses Arial; install the font or choose another family.</p>}
         {activeTab === "video" && (
           <div className="mb-5 space-y-4">
             <OptionGroup
@@ -516,6 +542,8 @@ export default function ExportDialog() {
 
         {activeTab === "subtitles" && (
           <div className="mb-5 space-y-3">
+            <Dropdown label="Caption export frame rate" value={captionRate} options={TIMELINE_FRAME_RATES} onChange={setCaptionRate}/>
+            <p className="text-xs text-zinc-500">Uses timeline text groups and the final edited timing. SRT/VTT contain text and timing, without the preview’s exact styling.</p>
             <OptionGroup
               label={t("export.format")}
               value={subtitleFormat}
@@ -530,6 +558,8 @@ export default function ExportDialog() {
 
         {activeTab === "timeline" && (
           <div className="mb-5 space-y-4">
+            <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={includeCaptions} disabled={dialogBusy||!captionCues.length} onChange={e=>setIncludeCaptions(e.target.checked)}/>Include subtitles</label>
+            {includeCaptions&&<p className="text-xs text-zinc-500">{editableCaptions?'Editable Text titles in FCPXML, plus an SRT fallback. Resolve preserves font, size, bold/italic, color, outline and positioned line breaks. Underline, strikethrough and caption backgrounds need finishing in Resolve. Shadow and font metrics can differ. Install the same font in your NLE. Import either the titles or SRT to avoid duplicates.':'SRT sidecar: import separately as subtitles. This timeline format/audio layout keeps its existing media export. SRT does not carry font, effects or safe-zone styling.'}</p>}
             <OptionGroup
               label={t("export.nle")}
               value={timelineFormat}

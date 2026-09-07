@@ -1,5 +1,9 @@
 # UI rules
 
+## Caption controls (Plan 2)
+
+Use the shared Preview options action menu and regular buttons for caption styling. Keep safe-zone guide visibility separate from caption visibility. Font controls belong in the Transcript/Markers panel, with a return action that restores the prior view. Margin fields use frame percentages; font/effect sizes use 1080p-relative units. Export must identify editable Text titles versus SRT fallback and explain styling losses before the user exports.
+
 ## Selection dropdowns
 
 Use `components/Dropdown.tsx` for value selection, not native select elements or a new custom popup. The closed control and popup fill the available container width. Keep the caption above the control; use the shared rounded border, spacing, colors, hover/focus, and disabled states. Options can include icons, small descriptions, and right-aligned metadata or real shortcut badges. Keyboard navigation, Escape, and focus return must work.

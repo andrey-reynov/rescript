@@ -1,3 +1,4 @@
+import {addCaptionTitles,type CaptionTitleExport} from './caption-titles';
 import { planAudioExport, defaultAudioExportMode, type AudioExportMode, type SourceAudioLayout } from './audio-export';
 import { writeMappedXmeml } from './xmeml-audio';
 /**
@@ -52,6 +53,7 @@ export const TIMELINE_FORMATS: {
 ];
 
 export interface TimelineExportOptions {
+  captions?:CaptionTitleExport;
   keepRanges: TimeRange[];
   duration: number;
   mediaFileName: string;
@@ -176,6 +178,7 @@ export function buildNleTimeline(options: TimelineExportOptions): Timeline {
 }
 
 export function timelineExtension(format: TimelineExportFormat, options?:TimelineExportOptions): string {
+  if(options?.captions&&supportsCaptionTitles(format,options))return 'fcpxml';
   if(format==='resolve'&&options?.sourceAudio&&options.withAudio){const plan=planAudioExport(options.sourceAudio,options.audioExportMode??defaultAudioExportMode(options.sourceAudio));if(plan.tracks.length===1&&plan.tracks[0].channels.length>1)return "fcpxml";}
   return TIMELINE_FORMATS.find((f) => f.value === format)?.ext ?? format;
 }
@@ -197,7 +200,22 @@ export function stripFcpxmlModDate(xml: string): string {
   return xml.replace(/(<project\b[^>]*?)\s+modDate="[^"]*"/g, "$1");
 }
 
-export function serializeTimelineXml(
+export function supportsCaptionTitles(format:TimelineExportFormat,options:Pick<TimelineExportOptions,'withVideo'|'withAudio'|'sourceAudio'|'audioExportMode'>):boolean {
+ if(!options.withVideo)return false;
+ if(format==='fcpx')return true;
+ if(format!=='resolve')return false;
+ if(!options.withAudio)return true;
+ if(!options.sourceAudio)return false;
+ const plan=planAudioExport(options.sourceAudio,options.audioExportMode??defaultAudioExportMode(options.sourceAudio));
+ return plan.tracks.length===1&&plan.tracks[0].channels.length>1;
+}
+export function serializeTimelineXml(options:TimelineExportOptions,format:Exclude<TimelineExportFormat,'aaf'>):string {
+ if(!options.captions)return serializeMediaTimelineXml(options,format);
+ if(!supportsCaptionTitles(format,options))throw Error('Use the SRT sidecar with this timeline format or audio layout.');
+ const media=serializeMediaTimelineXml({...options,captions:undefined},format==='resolve'&&!options.withAudio?'fcpx':format);
+ return addCaptionTitles(media,options.captions,options.frameRate);
+}
+function serializeMediaTimelineXml(
   options: TimelineExportOptions,
   format: Exclude<TimelineExportFormat, "aaf">
 ): string {

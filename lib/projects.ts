@@ -41,6 +41,7 @@ function projectSource(row: {
 }
 
 export interface ProjectRecord extends ProjectMeta {
+  captionSettings?: import("./captions").CaptionSettings;
   words: Word[];
   phrases?: import("./transcript-schema").PhraseGroup[];
   markers?: import("./types").ProjectMarker[];
@@ -249,7 +250,7 @@ export async function putProject(input: ProjectWrite): Promise<string> {
     markers:input.markers??[],phrases:input.phrases??[],clipNames:input.clipNames??[],transcriptView:input.transcriptView??"clips",
     showDeleted: input.showDeleted,
     skipDeletions: input.skipDeletions ?? true,
-    silenceSettings:input.silenceSettings,
+    silenceSettings:input.silenceSettings,captionSettings:input.captionSettings,
     manualCuts: input.manualCuts ?? [],
     sceneBoundaries: input.sceneBoundaries ?? [],
     speakers: input.speakers ?? [],

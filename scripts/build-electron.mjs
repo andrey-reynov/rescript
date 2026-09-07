@@ -37,3 +37,5 @@ await build({
 });
 
 console.log("[build-electron] wrote electron-dist/main.js + preload.js");
+
+await build({...shared,entryPoints:["scripts/rescript-agent.ts"],outfile:"electron-dist/rescript-agent.cjs",format:"cjs"});

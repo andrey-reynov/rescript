@@ -3,6 +3,16 @@ import {ru} from './messages/ru';
 import type {UiLocale} from './locales';
 /** Copy added by the fork. Other locales retain English until translated. */
 export const forkRussian={
+"Preview options":"Параметры предпросмотра",
+"Show captions":"Показать субтитры",
+"Safe-zone guides":"Направляющие полей",
+"Caption style...":"Стиль субтитров...",
+"Caption style":"Стиль субтитров",
+"Font family":"Шрифт",
+"Bold":"Полужирный",
+"Italic":"Курсив",
+"Underline":"Подчёркивание",
+"Strikethrough":"Зачёркивание",
 "Clip options":"Параметры клипа",
 "Mark for deletion":"Отметить для удаления",
 "Unmark for deletion":"Снять отметку удаления",

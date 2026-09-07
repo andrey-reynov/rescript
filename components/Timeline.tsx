@@ -1,4 +1,5 @@
 "use client";
+import MarkerLane, {MARKER_LANE_HEIGHT} from './MarkerLane';
 import SilenceControls from './SilenceControls';
 import {playheadScroll,stickySnap,useTimelinePreferences,setTimelinePreferences} from '@/lib/timeline-tools';
 import {silenceDetections,detectionCuts,type DetectionRange} from '@/lib/silence-analysis';
@@ -52,6 +53,7 @@ import { useIsDark } from "@/hooks/useIsDark";
 import { useI18n, useForkI18n } from "./I18nProvider";
 
 const RULER_H = 18;
+const TEXT_TOP = RULER_H + MARKER_LANE_HEIGHT;
 
 /** Share of the waveform lane a full-scale (±1) signal fills, leaving a margin. */
 const WAVE_LANE_FILL = 0.9;
@@ -112,7 +114,7 @@ function DeletionHandles({cuts,selected,duration,pps,onStart}:{cuts:Array<{start
  const {laneHeight:WORDBAR_H}=useTimelinePreferences();
  const f=useForkI18n();if(selected===null||!cuts[selected])return null;const index=selected,cut=cuts[index];
  return <>{(['start','end'] as const).map(edge=><div key={edge} role="slider" tabIndex={0} aria-label={f(edge==='start'?'Deletion start':'Deletion end')} aria-valuemin={edge==='start'?(cuts[index-1]?.end??0):cut.start+.02} aria-valuemax={edge==='end'?(cuts[index+1]?.start??duration):cut.end-.02} aria-valuenow={cut[edge]} data-tl-interactive
- className="tl-trim-handle absolute z-20 -translate-x-1/2 cursor-ew-resize focus-visible:outline-2 focus-visible:outline-red-500" style={{left:cut[edge]*pps,top:RULER_H+WORDBAR_H+4,bottom:4}}
+ className="tl-trim-handle absolute z-20 -translate-x-1/2 cursor-ew-resize focus-visible:outline-2 focus-visible:outline-red-500" style={{left:cut[edge]*pps,top:TEXT_TOP+WORDBAR_H+4,bottom:4}}
  onKeyDown={e=>{if(!['ArrowLeft','ArrowRight'].includes(e.key))return;e.preventDefault();e.stopPropagation();const delta=(e.key==='ArrowLeft'?-1:1)*(e.shiftKey?.1:.01);const lo=edge==='start'?(cuts[index-1]?.end??0):cut.start+.02,hi=edge==='end'?(cuts[index+1]?.start??duration):cut.end-.02;const next={...cut,[edge]:Math.max(lo,Math.min(hi,cut[edge]+delta))};useEditorStore.getState().resizeDeletion(cut,next);}}
  onPointerDown={e=>onStart(e,index,edge)}><div className="h-full w-1 rounded-full bg-red-500 shadow-[0_0_0_3px_rgba(239,68,68,0.2)] transition-all duration-150"/></div>)}</>;
 }
@@ -140,7 +142,6 @@ export default function Timeline() {
 
   const cuts = useCutRanges();
   const phrases=useEditorStore(s=>s.phrases);
-  const markers=useEditorStore(s=>s.markers);
   const skipDeletions=useEditorStore(s=>s.skipDeletions);
   const keeps = useMemo(() => getKeepRanges(cuts, duration), [cuts, duration]);
   const clips = useMemo(
@@ -235,7 +236,7 @@ export default function Timeline() {
     const bitmap=document.createElement('canvas');const dpr=window.devicePixelRatio||1;
     bitmap.width=Math.round(width*dpr);bitmap.height=Math.round(height*dpr);
     const ctx=bitmap.getContext('2d');if(!ctx)return null;ctx.scale(dpr,dpr);
-    const trackTop=RULER_H+WORDBAR_H,trackH=height-trackTop,midY=trackTop+trackH/2;
+    const trackTop=TEXT_TOP+WORDBAR_H,trackH=height-trackTop,midY=trackTop+trackH/2;
     const samplesPerPx=VAD_SAMPLE_RATE/pps;let cutIndex=0;
     for(let x=0;x<width;x++){
       const t=(scrollLeft+x)/pps;if(t>duration)break;
@@ -260,7 +261,7 @@ export default function Timeline() {
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, width, height);
 
-    const trackTop = RULER_H + WORDBAR_H;
+    const trackTop = TEXT_TOP + WORDBAR_H;
     const trackH = height - trackTop;
 
     // Soft track wash
@@ -288,11 +289,11 @@ export default function Timeline() {
 
     // Wordbar lane background
     ctx.fillStyle = dark ? "#27272a" : "#f4f4f5";
-    ctx.fillRect(0, RULER_H, width, WORDBAR_H);
+    ctx.fillRect(0, TEXT_TOP, width, WORDBAR_H);
     ctx.strokeStyle = dark ? "#3f3f46" : "#ececef";
     ctx.beginPath();
-    ctx.moveTo(0, RULER_H + WORDBAR_H - 0.5);
-    ctx.lineTo(width, RULER_H + WORDBAR_H - 0.5);
+    ctx.moveTo(0, TEXT_TOP + WORDBAR_H - 0.5);
+    ctx.lineTo(width, TEXT_TOP + WORDBAR_H - 0.5);
     ctx.stroke();
 
     if (duration === 0) return;
@@ -500,9 +501,9 @@ export default function Timeline() {
       const drag = dragRef.current;
       if(drag?.type==='lane-height'){setTimelinePreferences({laneHeight:Math.max(28,Math.min(160,drag.height+drag.startY-e.clientY))});return;}
       if(drag?.type==='marquee'){
-        const rect=e.currentTarget.getBoundingClientRect(),x=e.clientX-rect.left+e.currentTarget.scrollLeft,y=Math.max(RULER_H,Math.min(RULER_H+WORDBAR_H,e.clientY-rect.top));
+        const rect=e.currentTarget.getBoundingClientRect(),x=e.clientX-rect.left+e.currentTarget.scrollLeft,y=Math.max(TEXT_TOP,Math.min(TEXT_TOP+WORDBAR_H,e.clientY-rect.top));
         const box={left:Math.min(x,drag.startX),top:Math.min(y,drag.startY),width:Math.abs(x-drag.startX),height:Math.abs(y-drag.startY)};setMarquee(box);
-        const ids=timelineWords.filter(word=>word.end*pps>=box.left&&word.start*pps<=box.left+box.width&&box.top<=RULER_H+WORDBAR_H-5&&box.top+box.height>=RULER_H+5).flatMap(word=>word.memberIds);
+        const ids=timelineWords.filter(word=>word.end*pps>=box.left&&word.start*pps<=box.left+box.width&&box.top<=TEXT_TOP+WORDBAR_H-5&&box.top+box.height>=TEXT_TOP+5).flatMap(word=>word.memberIds);
         useEditorStore.getState().selectWordRange([...new Set([...drag.baseIds,...ids])]);return;
       }
       if(drag?.type==='range'){
@@ -610,7 +611,7 @@ export default function Timeline() {
       if (target.closest("[data-tl-interactive]")) return;
 
       const rect=e.currentTarget.getBoundingClientRect(),y=e.clientY-rect.top;
-      if(y>=RULER_H&&y<RULER_H+WORDBAR_H){
+      if(y>=TEXT_TOP&&y<TEXT_TOP+WORDBAR_H){
         e.preventDefault();e.stopPropagation();const startX=e.clientX-rect.left+e.currentTarget.scrollLeft;
         const baseIds=e.shiftKey?useEditorStore.getState().selectedWordIds:[];
         dragRef.current={type:'marquee',startX,startY:y,baseIds};setMarquee({left:startX,top:y,width:0,height:0});setDragging(true);e.currentTarget.setPointerCapture(e.pointerId);
@@ -735,7 +736,7 @@ export default function Timeline() {
   const showHandles = pps >= HANDLE_VIS_PPS;
 
   return (
-    <footer ref={timelineRef} aria-label={f("Timeline")} style={{height:208+WORDBAR_H-36}} className="relative flex h-48 shrink-0 flex-col border-t border-zinc-200 bg-white sm:h-52 dark:border-zinc-800 dark:bg-zinc-900">
+    <footer ref={timelineRef} aria-label={f("Timeline")} style={{height:208+WORDBAR_H-36+MARKER_LANE_HEIGHT}} className="relative flex h-48 shrink-0 flex-col border-t border-zinc-200 bg-white sm:h-52 dark:border-zinc-800 dark:bg-zinc-900">
         <div role="separator" aria-label={f('Text lane height')} aria-orientation="horizontal" aria-valuemin={28} aria-valuemax={160} aria-valuenow={WORDBAR_H} tabIndex={0} data-tl-interactive className="absolute z-30 h-1 w-full cursor-row-resize bg-transparent hover:bg-indigo-400 focus:bg-indigo-400 dark:bg-transparent" style={{top:-2}} onKeyDown={e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();e.stopPropagation();setTimelinePreferences({laneHeight:Math.max(28,Math.min(160,WORDBAR_H+(e.key==='ArrowUp'?-4:4)))});}}} onPointerMove={onPointerMove} onPointerDown={e=>{if(e.button!==0)return;e.preventDefault();e.stopPropagation();dragRef.current={type:'lane-height',startY:e.clientY,height:WORDBAR_H};setDragging(true);e.currentTarget.setPointerCapture(e.pointerId);}}/>
       {/* Mobile wraps the transport onto its own row; from `sm` up it is
           absolutely centred so it stays put as the side groups change width. */}
@@ -814,7 +815,7 @@ export default function Timeline() {
         </div>
       </div>
 
-      <div ref={outerRef} className="relative min-h-0 flex-1" style={{minHeight:WORDBAR_H+RULER_H+96}}>
+      <div ref={outerRef} className="relative min-h-0 flex-1" style={{minHeight:WORDBAR_H+TEXT_TOP+96}}>
         <canvas
           ref={canvasRef}
           className="pointer-events-none absolute inset-0 h-full w-full"
@@ -838,9 +839,9 @@ export default function Timeline() {
 
             {marquee&&<div data-marquee className="pointer-events-none absolute z-30 border border-indigo-500 bg-indigo-400/15" style={marquee}/>}
 
-            {silenceSettings.visible&&detected.filter(range=>range.end*pps>=scrollLeft&&range.start*pps<=scrollLeft+width).map(range=><button key={range.start+':'+range.kind} data-tl-interactive data-detection-start={range.start} type="button" aria-label={f(range.kind==='amplitude'?'Amplitude silence':range.kind==='noSpeech'?'No speech':'Overlap')+' '+range.start.toFixed(2)+'–'+range.end.toFixed(2)} title={f('Select a detected region. Right-click for actions.')} onPointerDown={event=>event.stopPropagation()} onClick={()=>{useEditorStore.setState({selectedClipIndex:null,selectedCutIndex:null,selectedWordIds:[]});}} onKeyDown={event=>{if(event.key==='Delete'||event.key==='Backspace'){event.preventDefault();event.stopPropagation();useEditorStore.getState().cutRanges(detectionCuts([range],silenceSettings,duration));}}} className="absolute z-[5] h-2 rounded-sm opacity-75 hover:opacity-100 focus:outline-2 focus:outline-offset-1 focus:outline-zinc-900 dark:focus:outline-white" style={{left:range.start*pps,width:Math.max(2,(range.end-range.start)*pps),top:RULER_H+WORDBAR_H+1,backgroundColor:silenceSettings.colors[range.kind]}}/>)}
-            {timeSelection&&<div data-time-selection className="pointer-events-none absolute z-20 border border-indigo-500 bg-indigo-400/20" style={{left:timeSelection.start*pps,width:(timeSelection.end-timeSelection.start)*pps,top:RULER_H+WORDBAR_H,bottom:0}}/>}
-            {markers.filter(m=>m.time*pps>=scrollLeft-12&&m.time*pps<=scrollLeft+width+12).map((m)=><button key={m.id} data-tl-interactive data-project-marker={m.id} type="button" title={m.name||f('Marker {number}',{number:markers.indexOf(m)+1})} aria-label={m.name||f('Marker {number}',{number:markers.indexOf(m)+1})} className="absolute top-0 z-40 h-4 w-3 -translate-x-1/2 text-amber-500 hover:text-amber-600" style={{left:m.time*pps}} onPointerDown={e=>{e.preventDefault();e.stopPropagation();seekTo(m.time);}}>◆</button>)}
+            {silenceSettings.visible&&detected.filter(range=>range.end*pps>=scrollLeft&&range.start*pps<=scrollLeft+width).map(range=><button key={range.start+':'+range.kind} data-tl-interactive data-detection-start={range.start} type="button" aria-label={f(range.kind==='amplitude'?'Amplitude silence':range.kind==='noSpeech'?'No speech':'Overlap')+' '+range.start.toFixed(2)+'–'+range.end.toFixed(2)} title={f('Select a detected region. Right-click for actions.')} onPointerDown={event=>event.stopPropagation()} onClick={()=>{useEditorStore.setState({selectedClipIndex:null,selectedCutIndex:null,selectedWordIds:[]});}} onKeyDown={event=>{if(event.key==='Delete'||event.key==='Backspace'){event.preventDefault();event.stopPropagation();useEditorStore.getState().cutRanges(detectionCuts([range],silenceSettings,duration));}}} className="absolute z-[5] h-2 rounded-sm opacity-75 hover:opacity-100 focus:outline-2 focus:outline-offset-1 focus:outline-zinc-900 dark:focus:outline-white" style={{left:range.start*pps,width:Math.max(2,(range.end-range.start)*pps),top:TEXT_TOP+WORDBAR_H+1,backgroundColor:silenceSettings.colors[range.kind]}}/>)}
+            {timeSelection&&<div data-time-selection className="pointer-events-none absolute z-20 border border-indigo-500 bg-indigo-400/20" style={{left:timeSelection.start*pps,width:(timeSelection.end-timeSelection.start)*pps,top:TEXT_TOP+WORDBAR_H,bottom:0}}/>}
+            <MarkerLane pps={pps} duration={duration} width={totalWidth} scrollLeft={scrollLeft} viewportWidth={width} targets={snapCandidates} snapping={preferences.snapping}/>
             {/* Split markers between touching clips — hover to reveal "join" */}
             {splits.map((b) => {
               const hovered = hoveredSplitId === b.id;
@@ -848,7 +849,7 @@ export default function Timeline() {
                 <div
                   key={`split-${b.id}`}
                   className="pointer-events-none absolute z-[8] flex -translate-x-1/2 justify-center items-center"
-                  style={{ left: b.time * pps, top: RULER_H + WORDBAR_H + 4, bottom: 0, width: 18 }}
+                  style={{ left: b.time * pps, top: TEXT_TOP + WORDBAR_H + 4, bottom: 0, width: 18 }}
                 >
                   {hovered && (
                     <button
@@ -877,7 +878,7 @@ export default function Timeline() {
                     2,
                     (cuts[selectedCutIndex].end - cuts[selectedCutIndex].start) * pps
                   ),
-                  top: RULER_H + WORDBAR_H + SELECTION_INSET,
+                  top: TEXT_TOP + WORDBAR_H + SELECTION_INSET,
                   bottom: SELECTION_INSET,
                 }}
               />
@@ -897,7 +898,7 @@ export default function Timeline() {
                     className="tl-trim-handle absolute z-[6] -translate-x-1/2 cursor-ew-resize"
                     style={{
                       left: clip.start * pps,
-                      top: RULER_H + WORDBAR_H + 4,
+                      top: TEXT_TOP + WORDBAR_H + 4,
                       bottom: 4,
                       opacity: selected ? 1 : 0.7,
                     }}
@@ -917,7 +918,7 @@ export default function Timeline() {
                     className="tl-trim-handle absolute z-[6] -translate-x-1/2 cursor-ew-resize"
                     style={{
                       left: clip.end * pps,
-                      top: RULER_H + WORDBAR_H + 4,
+                      top: TEXT_TOP + WORDBAR_H + 4,
                       bottom: 4,
                       opacity: selected ? 1 : 0.7,
                     }}
@@ -937,7 +938,7 @@ export default function Timeline() {
                       style={{
                         left: clip.start * pps,
                         width: Math.max(2, (clip.end - clip.start) * pps),
-                        top: RULER_H + WORDBAR_H + SELECTION_INSET,
+                        top: TEXT_TOP + WORDBAR_H + SELECTION_INSET,
                         bottom: SELECTION_INSET,
                       }}
                     />
@@ -980,7 +981,7 @@ export default function Timeline() {
                   } ${wordSelected ? "ring-1 ring-indigo-400/80" : ""}`}
                   style={{
                     left: w.start * pps,
-                    top: RULER_H + 5,
+                    top: TEXT_TOP + 5,
                     width: wWidth,
                     height: WORDBAR_H - 10,
                   }}

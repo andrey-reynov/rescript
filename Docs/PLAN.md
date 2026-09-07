@@ -43,14 +43,24 @@ Editing-tool fixes, markers and the [phrase timing/playhead revision](Phrase-Tim
 
 - [x] Replace the Zoom out, Full view and Zoom in buttons with a timeline zoom slider. Its range must include fitting the entire timeline and the existing close-up zoom levels. Support pointer dragging and keyboard adjustment, keep existing wheel zoom available, and keep the slider synchronized with the current zoom. This changes the timeline view only, not media timing or edits.
 
-# Plan 2 — following update: live captions and styling
+# Plan 2 — implemented: live captions and styling
 
-Status: planning only. Implement after Plan 1; no implementation is authorized yet.
+Status: implemented locally in 1.5.8. See the detailed document for validation and Resolve styling limits.
 
-- [ ] Display live captions from timed text blocks/groups in the video preview, synchronized with transcript edits and timeline timing.
-- [ ] Add a safe-zone guide toggle to the preview's top-right meatballs menu. Provide four adjustable margins, independent or linked by horizontal (left/right) and vertical (top/bottom) pairs.
-- [ ] Anchor captions to the bottom margin, wrap long text upward within the safe zone, and recalculate layout when text, font size, weight or other styling changes.
-- [ ] Add Caption style... to open a font editor in the Transcript/Markers panel: font family, size, bold, italic, underline, strikethrough, color, outline and shadow where supported.
-- [ ] Support optional caption burn-in for video export and editable captions/titles in timeline export where verified, with a separate caption-file fallback. Prioritize Resolve and minimize finishing work while retaining compatibility with other editors where possible.
+- [x] Display live captions from timed text blocks/groups in the video preview, synchronized with transcript edits and timeline timing.
+- [x] Add a safe-zone guide toggle to the preview's top-right meatballs menu. Provide four adjustable margins, independent or linked by horizontal (left/right) and vertical (top/bottom) pairs.
+- [x] Anchor captions to the bottom margin, wrap long text upward within the safe zone, and recalculate layout when text, font size, weight or other styling changes.
+- [x] Add Caption style... to open a font editor in the Transcript/Markers panel: font family, size, bold, italic, underline, strikethrough, color, outline and shadow where supported.
+- [x] Support optional caption burn-in for video export and editable captions/titles in timeline export where verified, with a separate caption-file fallback. Prioritize Resolve and minimize finishing work while retaining compatibility with other editors where possible.
 
 See [Subtitle-Styling-and-Resolve.md](Subtitle-Styling-and-Resolve.md) for the full Plan 2 behavior, export constraints and acceptance criteria.
+
+
+## Concept under discussion — agent-assisted editing
+
+[Agent editing workflow concept](Agent-Editing-Workflow-Concept.md) records the proposed workflow, context sources, creator guidance, review and future ideas. It is a working concept, not a finalized design or scheduled implementation plan.
+
+
+## External agent integration preview — separate branch
+
+Implemented on `feature/agent-integration` only. See [implementation and verification](Agent-Integration-Implementation.md) for the shared marker lane, protected regions, feedback, external CLI, independent drafts and provider-neutral skill. This is the first working integration of the [concept](Agent-Editing-Workflow-Concept.md); its later style-learning and reordering ideas are not part of this build.

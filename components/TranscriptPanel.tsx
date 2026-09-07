@@ -1,5 +1,6 @@
 "use client";
 import {selectionCleanupActions} from './SelectionCleanup';
+import CaptionStylePanel from './CaptionStylePanel';
 import MarkersPanel from "./MarkersPanel";
 import Dropdown from "./Dropdown";
 
@@ -410,6 +411,9 @@ export default function TranscriptPanel() {
     if(e.key==='Enter'){e.preventDefault();e.stopPropagation();useEditorStore.getState().splitBeforeSelection();}
   };
   const [panel,setPanel]=useState('transcript');
+  const selectedMarkerId=useEditorStore(s=>s.selectedMarkerId);
+  useEffect(()=>{if(selectedMarkerId)setPanel('markers');},[selectedMarkerId]);
+  const captionStyleOpen=useEditorStore(s=>s.captionStyleOpen);
   const busy = status === "preparing" || status === "transcribing";
 
   return (
@@ -420,8 +424,8 @@ export default function TranscriptPanel() {
       {/* Floats above the scroller rather than sticking inside it, so the
           rubber-band overscroll only carries the transcript, not the bar. */}
       <div className="absolute inset-x-0 top-0 z-10 flex h-10 items-center gap-2 border-b border-zinc-100/80 bg-white/75 px-3 backdrop-blur-md sm:px-4 dark:border-zinc-800/80 dark:bg-zinc-900/75">
-        <div className="shrink-0"><Dropdown variant="button" label={f('Panel')} value={panel} options={[{value:'transcript',label:t('transcript.header')},{value:'markers',label:f('Markers')}]} onChange={setPanel}/></div>
-        <div style={{display:panel==='markers'?'none':undefined}} className="ml-auto flex items-center gap-2">
+        <div className="shrink-0"><Dropdown variant="button" label={f('Panel')} value={captionStyleOpen?'captions':panel} options={[{value:'transcript',label:t('transcript.header')},{value:'markers',label:f('Markers')},{value:'captions',label:f('Caption style')}]} onChange={value=>{useEditorStore.setState({captionStyleOpen:value==='captions'});if(value!=='captions')setPanel(value);}}/></div>
+        <div style={{display:captionStyleOpen||panel==='markers'?'none':undefined}} className="ml-auto flex items-center gap-2">
           {deletedCount > 0 && (
             <span className="rounded-md bg-red-50 px-2 py-0.5 text-[9px] font-medium text-red-600 line-clamp-1 line-through dark:bg-red-950/40 dark:text-red-400">
               {t(
@@ -445,9 +449,10 @@ export default function TranscriptPanel() {
         </div>
       </div>
 
-      {panel==='markers'&&<MarkersPanel/>}
+      {captionStyleOpen&&<CaptionStylePanel/>}
+      {panel==='markers'&&<div className="min-h-0 flex flex-1 flex-col" style={{display:captionStyleOpen?'none':undefined}}><MarkersPanel/></div>}
       <div
-        style={{display:panel==='markers'?'none':undefined}}
+        style={{display:captionStyleOpen||panel==='markers'?'none':undefined}}
         ref={scrollRef}
         onMouseDownCapture={event=>{if(event.button!==0)return;const word=(event.target as HTMLElement).closest<HTMLElement>('[data-wid]');if(word){dragAnchorRef.current=Number(word.dataset.wid);setDragAnchor(dragAnchorRef.current);}}}
         className="scrollbar-none relative min-h-0 flex-1 overflow-y-auto pt-10 scroll-pt-10"
