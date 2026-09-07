@@ -15,7 +15,6 @@ import {
 import {
   ChevronLeft,
   ChevronRight,
-  Maximize2,
   Magnet,
   Merge,
   Pause,
@@ -24,10 +23,9 @@ import {
   AudioLines,
   SquareSplitHorizontal,
   Trash2,
-  ZoomIn,
-  ZoomOut,
 } from "lucide-react";
 import {transcriptBlocks,timelineWordBlocks} from '@/lib/transcript-structure';
+import {selectionCleanupActions} from './SelectionCleanup';
 import ContextMenu from './ContextMenu';
 import type {MenuAction} from './ActionMenu';
 import ActionMenu from './ActionMenu';
@@ -97,6 +95,8 @@ function roundRectPath(
 
 type DragKind =
   | { type: "seek" }
+  | {type:'range';start:number;startX:number;moved:boolean}
+  | {type:'move-text';ids:number[];startX:number;pointerTime:number;start:number;end:number;applied:number;moved:boolean;ownEdges:number[]}
   | {type:"marquee";startX:number;startY:number;baseIds:number[]}
   | {type:"lane-height";startY:number;height:number}
   | {type:"deletion";edge:"start"|"end";start:number;end:number;lo:number;hi:number}
@@ -121,6 +121,7 @@ export default function Timeline() {
   const preferences=useTimelinePreferences();const WORDBAR_H=preferences.laneHeight;
   const [context,setContext]=useState<{x:number;y:number;time:number;wordId?:number;detection?:DetectionRange}|null>(null);
   const [contextError,setContextError]=useState('');
+  const [timeSelection,setTimeSelection]=useState<{start:number;end:number}|null>(null);
   const acoustic=useEditorStore(s=>s.acousticAnalysis),silenceSettings=useEditorStore(s=>s.silenceSettings);
   const detected=useMemo(()=>silenceDetections(acoustic,silenceSettings).ranges,[acoustic,silenceSettings]);
   const { t } = useI18n();
@@ -168,6 +169,7 @@ export default function Timeline() {
   const [height, setHeight] = useState(0);
   const [scrollLeft, setScrollLeft] = useState(0);
   const [zoom, setZoom] = useState(1);
+  useEffect(()=>useEditorStore.subscribe((state,previous)=>{if(state.selectedWordIds!==previous.selectedWordIds&&state.selectedWordIds.length)setTimeSelection(null);}),[]);
   const MAX_ZOOM=Math.max(1,Math.min(65536,16000000/Math.max(width,1),duration*20000/Math.max(width,1)));
   const [marquee,setMarquee]=useState<{left:number;top:number;width:number;height:number}|null>(null);
   const [hoveredWordId, setHoveredWordId] = useState<number | null>(null);
@@ -403,7 +405,7 @@ export default function Timeline() {
     if (!el) return;
     const surface=timelineRef.current;if(!surface)return;
     const onWheel = (e: WheelEvent) => {
-      if (durationRef.current <= 0) return;
+      if (durationRef.current <= 0 || (e.target as HTMLElement).closest?.('[role="menu"],[role="listbox"]')) return;
       if(e.shiftKey&&!e.ctrlKey){
         e.preventDefault();
         const unit=e.deltaMode===1?16:e.deltaMode===2?el.clientWidth:1;
@@ -464,8 +466,11 @@ export default function Timeline() {
     useEditorStore.getState().seekTo(t);
   }, []);
 
-  const endDrag = useCallback(() => {
+  const endDrag = useCallback((cancel=false) => {
     if (dragRef.current) {
+      const drag=dragRef.current;
+      if(!cancel&&drag.type==='move-text'&&!drag.moved)useEditorStore.getState().seekTo(drag.start);
+      if(!cancel&&drag.type==='range'&&!drag.moved)useEditorStore.getState().seekTo(drag.start);
       useEditorStore.getState().endGesture();
       dragRef.current = null;
       snapLatch.current=null;dragSnapTargets.current=null;
@@ -476,11 +481,12 @@ export default function Timeline() {
 
   useEffect(() => {
     const onUp = () => endDrag();
+    const onCancel = () => endDrag(true);
     window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onUp);
+    window.addEventListener("pointercancel", onCancel);
     return () => {
       window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
+      window.removeEventListener("pointercancel", onCancel);
     };
   }, [endDrag]);
 
@@ -498,6 +504,26 @@ export default function Timeline() {
         const box={left:Math.min(x,drag.startX),top:Math.min(y,drag.startY),width:Math.abs(x-drag.startX),height:Math.abs(y-drag.startY)};setMarquee(box);
         const ids=timelineWords.filter(word=>word.end*pps>=box.left&&word.start*pps<=box.left+box.width&&box.top<=RULER_H+WORDBAR_H-5&&box.top+box.height>=RULER_H+5).flatMap(word=>word.memberIds);
         useEditorStore.getState().selectWordRange([...new Set([...drag.baseIds,...ids])]);return;
+      }
+      if(drag?.type==='range'){
+        if(!drag.moved&&Math.abs(e.clientX-drag.startX)<4)return;
+        drag.moved=true;setTimeSelection({start:Math.min(t,drag.start),end:Math.max(t,drag.start)});
+        useEditorStore.setState({selectedWordIds:[],selectedClipIndex:null,selectedCutIndex:null});return;
+      }
+      if(drag?.type==='move-text'){
+        if(!drag.moved&&Math.abs(e.clientX-drag.startX)<4)return;
+        if(!drag.moved){drag.moved=true;useEditorStore.getState().beginGesture();}
+        let delta=t-drag.pointerTime;
+        if(preferences.snapping){
+          dragSnapTargets.current??=snapCandidates;
+          const left=stickySnap(drag.start+delta,dragSnapTargets.current,pps,0,duration-(drag.end-drag.start),drag.ownEdges,snapLatch.current);
+          const right=stickySnap(drag.end+delta,dragSnapTargets.current,pps,drag.end-drag.start,duration,drag.ownEdges,null);
+          if(left.latched!==null){delta=left.time-drag.start;snapLatch.current=left.latched;}
+          else if(right.latched!==null){delta=right.time-drag.end;snapLatch.current=null;}
+        }
+        const store=useEditorStore.getState();store.moveText(drag.ids,delta-drag.applied);
+        const members=useEditorStore.getState().words.filter(w=>drag.ids.includes(w.id));
+        drag.applied=Math.min(...members.map(w=>w.start))-drag.start;return;
       }
       if(drag&&drag.type!=="seek"&&preferences.snapping){
         dragSnapTargets.current??=snapCandidates;
@@ -602,12 +628,12 @@ export default function Timeline() {
         store.setSelectedCutIndex(null);
         store.setSelectedWords([]);
       }
-      dragRef.current = { type: "seek" };
+      setTimeSelection(null);
+      dragRef.current = { type: "range",start:t,startX:e.clientX,moved:false };
       setDragging(true);
       e.currentTarget.setPointerCapture(e.pointerId);
-      seekTo(t);
     },
-    [clips, cuts, seekTo, timeFromClientX,WORDBAR_H]
+    [clips, cuts, timeFromClientX,WORDBAR_H]
   );
 
   const startWordDrag = useCallback(
@@ -685,19 +711,20 @@ export default function Timeline() {
   };
   const safeAction=(action:()=>void)=>()=>{try{action();}catch(e){setContextError(e instanceof Error?e.message:String(e));}};
   const contextActions:MenuAction[]=[];
-  if(context?.detection)contextActions.push({id:'delete-detected',label:f('Delete detected region'),icon:<Trash2 size={13}/>,shortcut:'⌫',run:()=>useEditorStore.getState().cutRanges(detectionCuts([context.detection!],silenceSettings,duration))});
+  if(context?.detection)contextActions.push({id:'delete-detected',label:f('Mark detected region for deletion'),icon:<Trash2 size={13}/>,shortcut:'⌫',run:()=>useEditorStore.getState().cutRanges(detectionCuts([context.detection!],silenceSettings,duration))});
   if(context&&duration>0){
     if(context.wordId!==undefined){
       const word=words.find(w=>w.id===context.wordId);
+      contextActions.push(...selectionCleanupActions(f));
       contextActions.push({id:'seek',label:f('Go to word'),icon:<Play size={13}/>,disabled:!word,run:()=>word&&seekTo(word.start)},
         {id:'group',label:f('Group into phrase'),icon:<Merge size={13}/>,disabled:!ready||selectedWordIds.length<2,run:safeAction(()=>useEditorStore.getState().groupSelectedPhrase())},
-        {id:'close-text-gaps',label:f('Remove text gaps'),icon:<Merge size={13}/>,disabled:selectedWordIds.length<2,run:()=>useEditorStore.getState().closeSelectedTextGaps()},
         {id:'ungroup',label:f('Ungroup'),icon:<SquareSplitHorizontal size={13}/>,disabled:!ready,run:()=>useEditorStore.getState().ungroupSelectedPhrase()});
     }else{
+      if(timeSelection&&timeSelection.end-timeSelection.start>=.02)contextActions.push({id:'mark-range',label:f('Mark selected range for deletion'),icon:<Trash2 size={13}/>,disabled:!ready,run:()=>{useEditorStore.getState().cutRanges([timeSelection]);setTimeSelection(null);}});
       const cut=cuts.find(c=>context.time>=c.start&&context.time<c.end);
-      if(cut)contextActions.push({id:'restore',label:f('Restore deletion area'),icon:<RotateCcw size={13}/>,disabled:!ready,run:()=>useEditorStore.getState().restoreRanges([cut])});
+      if(cut)contextActions.push({id:'restore',label:f('Unmark for deletion'),icon:<RotateCcw size={13}/>,disabled:!ready,run:()=>useEditorStore.getState().restoreRanges([cut])});
       else contextActions.push({id:'split',label:t('timeline.split'),icon:<SquareSplitHorizontal size={13}/>,shortcut:'S',disabled:!ready||!canSplitAt(context.time,duration,cuts,sceneBoundaries),run:()=>{seekTo(context.time);useEditorStore.getState().splitAtPlayhead();}},
-        {id:'delete',label:f('Add deletion area'),icon:<Trash2 size={13}/>,disabled:!ready||context.time>=duration-.02,run:()=>{const store=useEditorStore.getState();const range={start:context.time,end:Math.min(duration,context.time+3)};store.cutRanges([range]);const current=useEditorStore.getState();store.setSelectedCutIndex(getCutRanges(current.words,duration,current.manualCuts).findIndex(c=>c.start<=range.start&&c.end>=range.end));}});
+        {id:'delete',label:f('Add deletion mark'),icon:<Trash2 size={13}/>,disabled:!ready||context.time>=duration-.02,run:()=>{const store=useEditorStore.getState();const range={start:context.time,end:Math.min(duration,context.time+3)};store.cutRanges([range]);const current=useEditorStore.getState();store.setSelectedCutIndex(getCutRanges(current.words,duration,current.manualCuts).findIndex(c=>c.start<=range.start&&c.end>=range.end));}});
     }
   }
 
@@ -767,51 +794,23 @@ export default function Timeline() {
 
         <div className="order-2 flex h-9 items-center justify-end gap-1 sm:order-3 sm:h-auto sm:flex-1">
           <SilenceControls>{openSilence=><RetranscribeSelection>{retranscribe=><ActionMenu label={f('More timeline tools')} favoritesKey="rescript.timeline-favorites.v1" defaults={['split','delete','restore']} actions={[
-            {id:'split',label:t('timeline.split'),icon:<SquareSplitHorizontal size={13}/>,shortcut:'S',disabled:!ready||!splitOk,title:t(splitOk?'timeline.splitTitle':'timeline.splitDisabled'),run:()=>useEditorStore.getState().splitAtPlayhead()},
-            {id:'delete',label:t('timeline.delete'),icon:<Trash2 size={13}/>,shortcut:'⌫',disabled:!ready||!deleteOk,title:t(deleteOk?'timeline.deleteTitle':'timeline.deleteDisabled'),run:()=>useEditorStore.getState().deleteSelectedClip()},
-            {id:'restore',label:t('timeline.restore'),icon:<RotateCcw size={13}/>,shortcut:'⌫',disabled:!ready||!restoreOk,title:t(restoreOk?'timeline.restoreTitle':'timeline.restoreDisabled'),run:()=>{const store=useEditorStore.getState();if(store.selectedCutIndex!=null)store.restoreSelectedCut();else if(selectedWordsAllCutOut){store.restoreWords(store.selectedWordIds);store.setSelectedWords([]);}}},
-            {id:'add-marker',label:f('Add marker'),icon:<span aria-hidden>◆</span>,disabled:!ready,run:()=>useEditorStore.getState().addMarker(useEditorStore.getState().currentTime)},
-            {id:'snapping',label:f('Snapping'),icon:<Magnet size={13}/>,checked:preferences.snapping,favoritable:false,run:()=>setTimelinePreferences({snapping:!preferences.snapping})},
-            {id:'group',label:f('Group or ungroup'),icon:<Merge size={13}/>,disabled:!ready||selectedWordIds.length<2,run:safeAction(()=>useEditorStore.getState().toggleSelectedPhrase())},
-            {id:'close-text-gaps',label:f('Remove text gaps'),icon:<Merge size={13}/>,disabled:selectedWordIds.length<2,run:()=>useEditorStore.getState().closeSelectedTextGaps()},
-        {id:'ungroup',label:f('Ungroup'),icon:<SquareSplitHorizontal size={13}/>,disabled:!ready||!selectedWordIds.length,run:()=>useEditorStore.getState().ungroupSelectedPhrase()},
-            {id:'skip-deletions',label:f('Skip deletion areas'),icon:<Play size={13}/>,checked:skipDeletions,favoritable:false,run:()=>useEditorStore.getState().toggleSkipDeletions()},
-            {id:'silence',label:f('Silence detection (Experimental)'),icon:<AudioLines size={13}/>,run:openSilence},
-            {id:'follow-playhead',label:f('Center playhead'),icon:<Play size={13}/>,checked:preferences.followMode==='center',favoritable:false,title:f('Off: follow at the edge with padding'),run:()=>setTimelinePreferences({followMode:preferences.followMode==='center'?'edge':'center'})},
-            {id:'retranscribe',label:f('Retranscribe'),icon:<AudioLines size={13}/>,disabled:retranscribe.disabled,run:retranscribe.open},
+            {group:f('Editing'),id:'split',label:t('timeline.split'),icon:<SquareSplitHorizontal size={13}/>,shortcut:'S',disabled:!ready||!splitOk,title:t(splitOk?'timeline.splitTitle':'timeline.splitDisabled'),run:()=>useEditorStore.getState().splitAtPlayhead()},
+            {group:f('Editing'),id:'delete',label:f('Mark for deletion'),icon:<Trash2 size={13}/>,shortcut:'⌫',disabled:!ready||(!deleteOk&&!selectedWordIds.length&&!timeSelection),title:f('Mark selected clip or text for deletion'),run:()=>{const s=useEditorStore.getState();if(timeSelection){s.cutRanges([timeSelection]);setTimeSelection(null);}else if(s.selectedWordIds.length)s.deleteWords(s.selectedWordIds);else s.deleteSelectedClip();}},
+            {group:f('Editing'),id:'restore',label:f('Unmark for deletion'),icon:<RotateCcw size={13}/>,shortcut:'⌫',disabled:!ready||!restoreOk,title:f('Unmark selected range or words for deletion'),run:()=>{const store=useEditorStore.getState();if(store.selectedCutIndex!=null)store.restoreSelectedCut();else if(selectedWordsAllCutOut){store.restoreWords(store.selectedWordIds);store.setSelectedWords([]);}}},
+            {group:f('Text and phrases'),id:'group',label:f('Group or ungroup'),icon:<Merge size={13}/>,disabled:!ready||selectedWordIds.length<2,run:safeAction(()=>useEditorStore.getState().toggleSelectedPhrase())},
+            {group:f('Text and phrases'),id:'close-text-gaps',label:f('Remove text gaps'),icon:<Merge size={13}/>,disabled:selectedWordIds.length<2,run:()=>useEditorStore.getState().closeSelectedTextGaps()},
+            {group:f('Text and phrases'),id:'ungroup',label:f('Ungroup'),icon:<SquareSplitHorizontal size={13}/>,disabled:!ready||!selectedWordIds.length,run:()=>useEditorStore.getState().ungroupSelectedPhrase()},
+            {group:f('Playback and navigation'),id:'add-marker',label:f('Add marker'),icon:<span aria-hidden>◆</span>,disabled:!ready,run:()=>useEditorStore.getState().addMarker(useEditorStore.getState().currentTime)},
+            {group:f('Playback and navigation'),id:'snapping',label:f('Snapping'),icon:<Magnet size={13}/>,checked:preferences.snapping,favoritable:false,run:()=>setTimelinePreferences({snapping:!preferences.snapping})},
+            {group:f('Playback and navigation'),id:'skip-deletions',label:f('Skip marked ranges'),icon:<Play size={13}/>,checked:skipDeletions,favoritable:false,run:()=>useEditorStore.getState().toggleSkipDeletions()},
+            {group:f('Playback and navigation'),id:'follow-playhead',label:f('Center playhead'),icon:<Play size={13}/>,checked:preferences.followMode==='center',favoritable:false,title:f('Off: follow at the edge with padding'),run:()=>setTimelinePreferences({followMode:preferences.followMode==='center'?'edge':'center'})},
+            {group:f('Analysis'),id:'silence',label:f('Silence detection (Experimental)'),icon:<AudioLines size={13}/>,run:openSilence},
+            {group:f('Analysis'),id:'retranscribe',label:f('Retranscribe'),icon:<AudioLines size={13}/>,disabled:retranscribe.disabled,run:retranscribe.open},
           ]}/>}</RetranscribeSelection>}</SilenceControls>
 
           <div className="mx-0.5 h-4 w-px bg-zinc-200 dark:bg-zinc-700" />
 
-          <div className="flex items-center gap-0.5">
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.max(MIN_ZOOM, z / 1.5))}
-              disabled={zoom <= MIN_ZOOM}
-              title={t("timeline.zoomOut")}
-              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 disabled:cursor-not-allowed disabled:text-zinc-300 disabled:hover:bg-transparent dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 dark:disabled:text-zinc-600"
-            >
-              <ZoomOut size={14} />
-            </button>
-            <button
-              type="button"
-              onClick={() => setZoom(1)}
-              disabled={zoom === 1}
-              title={t("timeline.fit")}
-              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 disabled:cursor-not-allowed disabled:text-zinc-300 disabled:hover:bg-transparent dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 dark:disabled:text-zinc-600"
-            >
-              <Maximize2 size={13} />
-            </button>
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.min(MAX_ZOOM, z * 1.5))}
-              disabled={zoom >= MAX_ZOOM}
-              title={t("timeline.zoomIn")}
-              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 disabled:cursor-not-allowed disabled:text-zinc-300 disabled:hover:bg-transparent dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 dark:disabled:text-zinc-600"
-            >
-              <ZoomIn size={14} />
-            </button>
-          </div>
+          <input type="range" aria-label={f('Timeline zoom')} title={zoom<=1?f('Full view'):`${zoom.toFixed(1)}×`} min={0} max={Math.log2(MAX_ZOOM)} step={0.02} value={Math.log2(Math.min(zoom,MAX_ZOOM))} disabled={!ready} onChange={e=>{const next=2**Number(e.target.value);pendingScrollRef.current=Math.max(0,currentTime*fitPps*next-width/2);setZoom(next);}} className="w-24 accent-indigo-500 sm:w-32" />
         </div>
       </div>
 
@@ -840,6 +839,7 @@ export default function Timeline() {
             {marquee&&<div data-marquee className="pointer-events-none absolute z-30 border border-indigo-500 bg-indigo-400/15" style={marquee}/>}
 
             {silenceSettings.visible&&detected.filter(range=>range.end*pps>=scrollLeft&&range.start*pps<=scrollLeft+width).map(range=><button key={range.start+':'+range.kind} data-tl-interactive data-detection-start={range.start} type="button" aria-label={f(range.kind==='amplitude'?'Amplitude silence':range.kind==='noSpeech'?'No speech':'Overlap')+' '+range.start.toFixed(2)+'–'+range.end.toFixed(2)} title={f('Select a detected region. Right-click for actions.')} onPointerDown={event=>event.stopPropagation()} onClick={()=>{useEditorStore.setState({selectedClipIndex:null,selectedCutIndex:null,selectedWordIds:[]});}} onKeyDown={event=>{if(event.key==='Delete'||event.key==='Backspace'){event.preventDefault();event.stopPropagation();useEditorStore.getState().cutRanges(detectionCuts([range],silenceSettings,duration));}}} className="absolute z-[5] h-2 rounded-sm opacity-75 hover:opacity-100 focus:outline-2 focus:outline-offset-1 focus:outline-zinc-900 dark:focus:outline-white" style={{left:range.start*pps,width:Math.max(2,(range.end-range.start)*pps),top:RULER_H+WORDBAR_H+1,backgroundColor:silenceSettings.colors[range.kind]}}/>)}
+            {timeSelection&&<div data-time-selection className="pointer-events-none absolute z-20 border border-indigo-500 bg-indigo-400/20" style={{left:timeSelection.start*pps,width:(timeSelection.end-timeSelection.start)*pps,top:RULER_H+WORDBAR_H,bottom:0}}/>}
             {markers.filter(m=>m.time*pps>=scrollLeft-12&&m.time*pps<=scrollLeft+width+12).map((m)=><button key={m.id} data-tl-interactive data-project-marker={m.id} type="button" title={m.name||f('Marker {number}',{number:markers.indexOf(m)+1})} aria-label={m.name||f('Marker {number}',{number:markers.indexOf(m)+1})} className="absolute top-0 z-40 h-4 w-3 -translate-x-1/2 text-amber-500 hover:text-amber-600" style={{left:m.time*pps}} onPointerDown={e=>{e.preventDefault();e.stopPropagation();seekTo(m.time);}}>◆</button>)}
             {/* Split markers between touching clips — hover to reveal "join" */}
             {splits.map((b) => {
@@ -999,7 +999,7 @@ export default function Timeline() {
                   }
                   onPointerDown={(e) => {
                     if(e.button!==0||(e.target as HTMLElement).dataset.edge)return;e.stopPropagation();
-                    const store=useEditorStore.getState();if(e.ctrlKey||e.metaKey||e.altKey)return;store.selectWordRange(w.memberIds,e.shiftKey);if(!e.shiftKey)store.seekTo(w.start);
+                    const store=useEditorStore.getState();if(e.ctrlKey||e.metaKey||e.altKey)return;store.selectWordRange(w.memberIds,e.shiftKey);setTimeSelection(null);if(!e.shiftKey){e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);dragRef.current={type:'move-text',ids:w.memberIds,startX:e.clientX,pointerTime:timeFromClientX(e.clientX),start:w.start,end:w.end,applied:0,moved:false,ownEdges:w.members.flatMap(m=>[m.start,m.end])};setDragging(true);}
                   }}
                 >
                   {partiallySelected&&selectedMembers.map(member=><span key={member.id} className="pointer-events-none absolute inset-y-0 bg-indigo-400/25" style={{left:`${100*(member.start-w.start)/(w.end-w.start)}%`,width:`${100*(member.end-member.start)/(w.end-w.start)}%`}}/>)}

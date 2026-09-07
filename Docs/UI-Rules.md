@@ -50,3 +50,8 @@ Silence detection is marked Experimental in its dialog and timeline menu. Show d
 ## Current 1.5.6 revision
 
 Follow [Phrase-Timing-and-Playhead.md](Phrase-Timing-and-Playhead.md) for current timeline seeking, evenly redistributed group timing, full-phrase resizing, playhead following, silence-toggle placement and the button-style panel selector. It supersedes conflicting older behavior in this document.
+
+
+## Plan 1 revision (1.5.7)
+
+Follow [Plan-1-Editing-Update.md](Plan-1-Editing-Update.md) for the current gestures, zoom slider, grouped tools and scrollable menus. Use Mark for deletion / Unmark for deletion for reversible media exclusions and Remove from transcript for text-only removal. Clip meatballs are titled Clip options. Shared menus bound their height, reveal keyboard focus, and contain wheel scrolling; allow collision positioning on both axes. Favorite labels collapse to icons on narrower windows while keeping full accessible labels and tooltips.

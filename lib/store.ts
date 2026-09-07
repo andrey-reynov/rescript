@@ -1,9 +1,10 @@
 "use client";
+import {selectedTextGaps} from './selection-cleanup';
 import {applyAlignment,type AlignmentSelection} from './correction-alignment';
 import {normalizeSilenceSettings,type SilenceSettings,type AcousticAnalysis} from './silence-analysis';
 import {compatibleLanguage} from './model-capabilities';
 import {MODELS} from './models';
-import {spacePhraseWords,transcriptBlocks,projectPhrases,groupPhrase,replaceTimedText,selectedRange,type PhraseGroup,type ClipName,type TranscriptView} from './transcript-structure';
+import {spacePhraseWords,transcriptBlocks,groupPhrase,replaceTimedText,selectedRange,type PhraseGroup,type ClipName,type TranscriptView} from './transcript-structure';
 import type { SourceAudioLayout } from './audio-export';
 import { isReferencedMedia, type MediaInput } from './media-input';
 
@@ -245,6 +246,8 @@ interface EditorState {
   restoreSelectedCut: () => boolean;
   /** Replace the selected (contiguous) words with corrected text. */
   correctWords: (ids: number[], text: string) => void;
+  removeTranscriptWords:(ids:number[])=>void;
+  moveText:(ids:number[],delta:number)=>void;
   applyWordAlignment: (selection:AlignmentSelection,result:Word[])=>void;
   /** Nudge a word's start/end on the timeline (may steal time from neighbors). */
   adjustPhraseBounds:(ids:number[],start:number,end:number)=>void;
@@ -292,7 +295,7 @@ function bumpAutosave() {
  * How many undo steps to keep.
  *
  * Snapshots share structure with the live state, but every edit replaces the
- * words array wholesale, so each entry pins a distinct copy — on an hour-long
+ * words array wholesale, so each entry pins a distinct copy â€” on an hour-long
  * transcript that is a few megabytes per step. Unbounded, a long editing
  * session grows without limit and never gives any of it back. A hundred steps
  * is far more than anyone walks back through interactively.
@@ -810,18 +813,38 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
   correctWords: (ids,text)=>{
     const s=get();const chosen=new Set(ids);if(s.words.filter(w=>chosen.has(w.id)).map(w=>w.text).join(" ")===text.trim())return;const blocks=transcriptBlocks(s.words,getCutRanges(s.words,s.duration,s.manualCuts),s.sceneBoundaries,s.duration);
-    const words=replaceTimedText(s.words,ids,text,blocks);const valid=new Set(words.map(w=>w.id));
-    pushEdit(get,set,{words,phrases:s.phrases.map(g=>({...g,wordIds:g.wordIds.filter(id=>valid.has(id))})).filter(g=>g.wordIds.length>1),selectedWordIds:[]});
+    let words=replaceTimedText(s.words,ids,text,blocks);
+    const oldIds=new Set(s.words.map(w=>w.id)),replacement=words.filter(w=>!oldIds.has(w.id));
+    const touched=s.phrases.filter(g=>g.wordIds.some(id=>chosen.has(id)));
+    let phrases=s.phrases;
+    if(touched.length){
+      const members=new Set(touched.flatMap(g=>g.wordIds));
+      const wordIds=words.filter(w=>!w.transcriptRemoved&&(members.has(w.id)||replacement.some(r=>r.id===w.id))).map(w=>w.id);
+      const original=s.words.filter(w=>!w.transcriptRemoved&&(members.has(w.id)||chosen.has(w.id)));
+      words=spacePhraseWords(words,wordIds,Math.min(...original.map(w=>w.start)),Math.max(...original.map(w=>w.end)));
+      phrases=[...s.phrases.filter(g=>!touched.includes(g)),{...touched[0],wordIds}];
+    }
+    pushEdit(get,set,{words,phrases,selectedWordIds:[]});
+  },
+  removeTranscriptWords:ids=>{const s=get(),chosen=new Set(ids);if(!s.words.some(w=>chosen.has(w.id)&&!w.transcriptRemoved))return;
+    pushEdit(get,set,{words:s.words.map(w=>chosen.has(w.id)?{...w,transcriptRemoved:true}:w),selectedWordIds:[]});
+  },
+  moveText:(ids,delta)=>{const s=get(),selected=new Set(ids),members=s.words.filter(w=>selected.has(w.id)&&!w.transcriptRemoved);if(!members.length||!Number.isFinite(delta))return;
+    const start=Math.min(...members.map(w=>w.start)),end=Math.max(...members.map(w=>w.end));
+    const blocks=transcriptBlocks(s.words,getCutRanges(s.words,s.duration,s.manualCuts),s.sceneBoundaries,s.duration);
+    const block=blocks.find(b=>b.kind==='clip'&&b.start<=start+1e-7&&b.end>=end-1e-7);if(!block||members.some(w=>w.deleted))return;
+    const neighbors=s.words.filter(w=>!selected.has(w.id)&&!w.transcriptRemoved);
+    const lo=Math.max(block.start,...neighbors.filter(w=>w.end<=start).map(w=>w.end)),hi=Math.min(block.end,...neighbors.filter(w=>w.start>=end).map(w=>w.start));
+    delta=Math.max(lo-start,Math.min(hi-end,delta));if(Math.abs(delta)<1e-7)return;
+    pushEdit(get,set,{words:s.words.map(w=>selected.has(w.id)&&!w.transcriptRemoved?{...w,start:w.start+delta,end:w.end+delta,correction:w.correction?{...w.correction,timing:'approximate' as const}:{sourceWordIds:[w.id],sourceStart:w.start,sourceEnd:w.end,originalText:w.text,timing:'approximate' as const}}:w).sort((a,b)=>a.start-b.start||a.id-b.id)});
   },
   applyWordAlignment:(selection,result)=>{const s=get();const blocks=transcriptBlocks(s.words,getCutRanges(s.words,s.duration,s.manualCuts),s.sceneBoundaries,s.duration);const words=applyAlignment(s.words,selection,result,blocks);pushEdit(get,set,{words});},
   setSilenceSettings:value=>{set({silenceSettings:normalizeSilenceSettings({...get().silenceSettings,...value})});bumpAutosave();},
   setTranscriptView:transcriptView=>{set({transcriptView});bumpAutosave();},
   selectWordSpan:(anchor,target)=>{const s=get();set({selectionAnchor:anchor,selectionAnchorIds:[anchor],selectedWordIds:selectedRange(s.words,anchor,[target]),selectedClipIndex:null,selectedCutIndex:null});},
   selectWordRange:(ids,extend=false)=>{const s=get();const anchor=extend?s.selectionAnchor??ids[0]:ids[0];const anchorIds=extend&&s.selectionAnchor!==null?(s.selectionAnchorIds.includes(anchor)?s.selectionAnchorIds:[anchor]):ids;set({selectionAnchor:anchor??null,selectionAnchorIds:anchorIds,selectedWordIds:extend?selectedRange(s.words,anchor,[...anchorIds,...ids]):ids,selectedClipIndex:null,selectedCutIndex:null});},
-  closeSelectedTextGaps:()=>{const s=get(),selected=new Set(s.selectedWordIds);const cuts=getCutRanges(s.words,s.duration,s.manualCuts),blocks=transcriptBlocks(s.words,cuts,s.sceneBoundaries,s.duration);const targets=new Map<number,number>();
-    for(const block of blocks){if(block.kind!=='clip')continue;const groups=projectPhrases(s.phrases,[block]);const groupByWord=new Map(groups.flatMap(g=>g.wordIds.map(id=>[id,g] as const)));const emitted=new Set<string>();const units:Word[][]=[];for(const w of block.words){const group=groupByWord.get(w.id);if(group){if(emitted.has(group.id))continue;emitted.add(group.id);units.push(block.words.filter(x=>group.wordIds.includes(x.id)));}else units.push([w]);}
-      for(let i=0;i<units.length-1;i++){const left=units[i],right=units[i+1];if(![...left,...right].every(w=>selected.has(w.id)&&!w.deleted))continue;const edge=left.reduce((a,b)=>a.end>=b.end?a:b),next=Math.min(...right.map(w=>w.start));if(next>edge.end&&!cuts.some(c=>c.start<next&&c.end>edge.end))targets.set(edge.id,next);}}
-    if(targets.size)pushEdit(get,set,{words:s.words.map(w=>targets.has(w.id)?{...w,end:targets.get(w.id)!,correction:w.correction?{...w.correction,timing:'approximate'}:{sourceWordIds:[w.id],sourceStart:w.start,sourceEnd:w.end,originalText:w.text,timing:'approximate'}}:w)});
+  closeSelectedTextGaps:()=>{const s=get();const blocks=transcriptBlocks(s.words,getCutRanges(s.words,s.duration,s.manualCuts),s.sceneBoundaries,s.duration);const gaps=selectedTextGaps(s.words,s.selectedWordIds,blocks),targets=new Map(gaps.map(g=>[g.leftId,g.end]));
+    if(targets.size)pushEdit(get,set,{words:s.words.map(w=>targets.has(w.id)?{...w,end:targets.get(w.id)!,correction:w.correction?{...w.correction,timing:'approximate' as const}:{sourceWordIds:[w.id],sourceStart:w.start,sourceEnd:w.end,originalText:w.text,timing:'approximate' as const}}:w)});
   },
   addMarker:time=>{const s=get();if(!Number.isFinite(time)||s.duration<=0)return;pushEdit(get,set,{markers:[...s.markers,{id:crypto.randomUUID(),time:Math.max(0,Math.min(s.duration,time)),name:'',description:''}].sort((a,b)=>a.time-b.time)});},
   updateMarker:(id,patch)=>{const s=get();const old=s.markers.find(m=>m.id===id);if(!old)return;const next={...old,...patch};if(next.name===old.name&&next.description===old.description)return;pushEdit(get,set,{markers:s.markers.map(m=>m.id===id?next:m)});},
@@ -877,7 +900,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     );
     if (!result) return;
 
-    // A split point sitting on the dragged edge *is* that edge — it has to move
+    // A split point sitting on the dragged edge *is* that edge â€” it has to move
     // with it, or the span the drag reclaims becomes an orphan clip.
     const sceneBoundaries = carrySceneBoundaries(s.sceneBoundaries, from, to);
 
@@ -938,7 +961,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     if (!s.gestureActive) return;
     const last = s.past[s.past.length - 1];
     if (last && snapshotsEqual(last, snapshotOf(s))) {
-      // No net change — drop the empty undo entry.
+      // No net change â€” drop the empty undo entry.
       set({ gestureActive: false, past: s.past.slice(0, -1) });
     } else {
       set({ gestureActive: false });

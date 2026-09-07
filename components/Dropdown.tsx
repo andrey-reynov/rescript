@@ -15,7 +15,7 @@ export default function Dropdown({label,value,options,onChange,disabled=false,va
    {selected?.icon}<span className="min-w-0 flex-1 truncate">{selected?.label??value}</span><ChevronDown size={14} className="shrink-0 text-zinc-400"/>
   </button></PopoverTrigger>
   <PopoverContent id={id} role="listbox" aria-label={label} className="z-50 max-w-[90vw]" style={{width:variant==='button'?Math.max(160,width):width}}>
-   <div ref={list} className="max-h-[40vh] overflow-y-auto p-1" onKeyDown={e=>{
+   <div ref={list} className="max-h-[40vh] overflow-y-auto overscroll-contain p-1" onKeyDown={e=>{
     const buttons=[...e.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];const current=buttons.indexOf(document.activeElement as HTMLButtonElement);
     if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)){e.preventDefault();const next=e.key==='Home'?0:e.key==='End'?buttons.length-1:(current+(e.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length;buttons[next]?.focus();}
     if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close();}

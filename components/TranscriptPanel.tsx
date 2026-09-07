@@ -1,4 +1,5 @@
 "use client";
+import {selectionCleanupActions} from './SelectionCleanup';
 import MarkersPanel from "./MarkersPanel";
 import Dropdown from "./Dropdown";
 
@@ -149,7 +150,8 @@ export default function TranscriptPanel() {
   const [realignment,setRealignment]=useState<{selection:AlignmentSelection;projectId:string}|null>(null);
   const view=useEditorStore(s=>s.transcriptView),clipNames=useEditorStore(s=>s.clipNames);
   const { t } = useI18n();
-  const words = useEditorStore((s) => s.words);
+  const allWords = useEditorStore((s) => s.words);
+  const words = useMemo(()=>allWords.filter(w=>!w.transcriptRemoved),[allWords]);
   const sceneBoundaries = useEditorStore((s) => s.sceneBoundaries);
   const duration = useEditorStore((s) => s.duration);
   const status = useEditorStore((s) => s.status);
@@ -434,7 +436,7 @@ export default function TranscriptPanel() {
           {status === "ready" && <TranscriptSearch />}
           <input ref={importInputRef} type="file" accept={TRANSCRIPT_ACCEPT} className="sr-only" onChange={e=>{const files=Array.from(e.target.files??[]);e.target.value='';void handleImportTranscript(files);}}/>
           <ActionMenu label={f('Transcript options')} actions={[
-            {id:'visibility',group:f('Visibility'),label:f('Hide deleted words'),icon:<EyeOff size={14}/>,checked:!showDeleted,run:toggleShowDeleted},
+            {id:'visibility',group:f('Visibility'),label:f('Hide marked words'),icon:<EyeOff size={14}/>,checked:!showDeleted,run:toggleShowDeleted},
             ...(['clips','speakers','continuous'] as const).map(mode=>({id:mode,group:f('Text layout'),label:f(mode==='clips'?'By clip':mode==='speakers'?'By speaker':'Continuous text'),icon:<Eye size={14}/>,checked:view===mode,radio:true,run:()=>useEditorStore.getState().setTranscriptView(mode)})),
             {id:'correct',group:f('Text editing'),label:f('Correct text'),icon:<Pencil size={14}/>,disabled:status!=='ready'||!selectedWordIds.length,run:()=>beginCorrection(selectedWordIds)},
             {id:'realign',group:f('Text editing'),label:f('Realign selected text'),icon:<RotateCcw size={14}/>,disabled:status!=='ready'||!selectedWordIds.length||!useEditorStore.getState().projectId||['running','preparing'].includes(useEditorStore.getState().jobState??''),run:contextRun(()=>{const state=useEditorStore.getState();setRealignment({selection:alignmentSelection(words,selectedWordIds,blocks),projectId:state.projectId!});})},
@@ -513,9 +515,9 @@ export default function TranscriptPanel() {
                     />
 </>}
                     {view==='clips'&&turn.first&&turn.block&&<div className="mb-2 flex items-center gap-2 text-xs text-zinc-500">
-                      {turn.block.kind==='deleted'?<span className="text-red-500">{f('Deleted')} · {intervalDuration(turn.block.end-turn.block.start,f('s'))}{!showDeleted&&hiddenSelectionCount(turn.sourceWordIds,selectedIds,cutOutIds)>0&&<span role="status" className="ml-2 text-zinc-500">{f('Hidden selected words: {count}',{count:hiddenSelectionCount(turn.sourceWordIds,selectedIds,cutOutIds)})}</span>}</span>:<>
+                      {turn.block.kind==='deleted'?<span className="text-red-500">{f('Marked for deletion')} · {intervalDuration(turn.block.end-turn.block.start,f('s'))}{!showDeleted&&hiddenSelectionCount(turn.sourceWordIds,selectedIds,cutOutIds)>0&&<span role="status" className="ml-2 text-zinc-500">{f('Hidden selected words: {count}',{count:hiddenSelectionCount(turn.sourceWordIds,selectedIds,cutOutIds)})}</span>}</span>:<>
                         <button onClick={()=>{useEditorStore.getState().selectWordRange(turn.sourceWordIds);useEditorStore.getState().setSelectedClipIndex(turn.block!.clipIndex!);}}>{(turn.block.clipIndex??0)+1}</button><span aria-hidden>·</span>
-                        <ClipNameInput label={f('Clip name')} fallback={f('Clip {number}',{number:(turn.block.clipIndex??0)+1})} value={turn.block.name??''} onCommit={name=>useEditorStore.getState().renameClip((turn.block!.start+turn.block!.end)/2,name)}/>
+                        <ClipNameInput onMark={()=>useEditorStore.getState().cutRanges([{start:turn.block!.start,end:turn.block!.end}])} label={f('Clip name')} fallback={f('Clip {number}',{number:(turn.block.clipIndex??0)+1})} value={turn.block.name??''} onCommit={name=>useEditorStore.getState().renameClip((turn.block!.start+turn.block!.end)/2,name)}/>
                         {turn.block.splitId!==undefined&&<button title={f('Join clips')} onClick={()=>removeSceneBoundary(turn.block!.splitId!)}><Merge size={13}/></button>}
                       </>}
                     </div>}
@@ -563,7 +565,7 @@ export default function TranscriptPanel() {
                     className="flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-zinc-700 transition hover:bg-red-50 hover:text-red-600 dark:text-zinc-200 dark:hover:bg-red-950/50 dark:hover:text-red-400"
                   >
                     <Scissors size={13} />
-                    {t("transcript.cut")}
+                    {f("Mark for deletion")}
                   </button>
                 )}
                 {selection.anyDeleted && (
@@ -572,7 +574,7 @@ export default function TranscriptPanel() {
                     className="flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-zinc-700 transition hover:bg-emerald-50 hover:text-emerald-600 dark:text-zinc-200 dark:hover:bg-emerald-950/40 dark:hover:text-emerald-400"
                   >
                     <RotateCcw size={13} />
-                    {t("common.restore")}
+                    {f("Unmark for deletion")}
                   </button>
                 )}
                 <button
@@ -615,13 +617,12 @@ export default function TranscriptPanel() {
       {editError&&<div role="alert" className="absolute bottom-4 left-4 z-50 rounded bg-white p-2 text-sm text-red-600 shadow dark:bg-zinc-900" onClick={()=>setEditError('')}>{f(editError)}</div>}
       {wordContext&&<ContextMenu label={f('Text actions')} point={wordContext} onClose={()=>setWordContext(null)} actions={[
         {id:'seek',label:f('Go to word'),icon:<ArrowDown size={13}/>,run:()=>{const word=words.find(w=>w.id===wordContext.id);if(word)useEditorStore.getState().seekTo(word.start);}},
-        {id:'cut',label:t('transcript.cut'),icon:<Scissors size={13}/>,shortcut:'Delete',disabled:status!=='ready',run:()=>deleteWords(selectedWordIds)},
-        {id:'restore',label:t('common.restore'),icon:<RotateCcw size={13}/>,disabled:!selectedWordIds.some(id=>cutOutIds.has(id)),run:()=>restoreWords(selectedWordIds)},
+        ...selectionCleanupActions(f),
+        {id:'restore',label:f('Unmark for deletion'),icon:<RotateCcw size={13}/>,disabled:!selectedWordIds.some(id=>cutOutIds.has(id)),run:()=>restoreWords(selectedWordIds)},
         {id:'correct',label:t('transcript.correct'),icon:<Pencil size={13}/>,disabled:status!=='ready',run:()=>beginCorrection(selectedWordIds)},
         {id:'realign',label:f('Realign selected text'),icon:<RotateCcw size={13}/>,disabled:status!=='ready'||!useEditorStore.getState().projectId||['running','preparing'].includes(useEditorStore.getState().jobState??''),run:contextRun(()=>{const state=useEditorStore.getState();setRealignment({selection:alignmentSelection(words,selectedWordIds,blocks),projectId:state.projectId!});})},
         {id:'split',label:f('Split clip'),icon:<Merge size={13}/>,shortcut:'Enter',disabled:status!=='ready',run:()=>{useEditorStore.getState().splitBeforeSelection();}},
         {id:'group',label:f('Group into phrase'),icon:<Merge size={13}/>,disabled:selectedWordIds.length<2,run:contextRun(()=>useEditorStore.getState().groupSelectedPhrase())},
-        {id:'close-text-gaps',label:f('Remove text gaps'),icon:<Merge size={13}/>,disabled:selectedWordIds.length<2,run:()=>useEditorStore.getState().closeSelectedTextGaps()},
         {id:'ungroup',label:f('Ungroup'),icon:<Merge size={13}/>,run:()=>useEditorStore.getState().ungroupSelectedPhrase()},
       ]}/>}
       {realignment&&<RealignSelection {...realignment} onClose={()=>{setRealignment(null);containerRef.current?.closest<HTMLElement>('[data-transcript-editor]')?.focus({preventScroll:true});}}/>}

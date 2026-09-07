@@ -32,9 +32,9 @@ export default function SilenceControls({children}:{children:(open:()=>void)=>Re
    </div>
    <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={settings.visible} onChange={event=>change({visible:event.target.checked})}/>{f('Show detected regions')}</label>
    <div className="my-3 flex flex-wrap gap-3">{(['amplitude','noSpeech','overlap'] as DetectionKind[]).map(kind=><label key={kind} className="flex items-center gap-1 text-xs"><input type="color" aria-label={f(kind==='amplitude'?'Amplitude silence':kind==='noSpeech'?'No speech':'Overlap')} value={settings.colors[kind]} onChange={event=>change({colors:{...settings.colors,[kind]:event.target.value}})} className="h-6 w-7"/>{f(kind==='amplitude'?'Amplitude silence':kind==='noSpeech'?'No speech':'Overlap')}</label>)}</div>
-   <div className="border-t border-zinc-200 pt-3 dark:border-zinc-700"><h3 className="text-sm font-medium">{f('Auto Cut')}</h3><Dropdown label={f('Regions to delete')} value={selection} onChange={setSelection} options={[{value:'overlap',label:f('Overlap only')},{value:'amplitude',label:f('Amplitude silence')},{value:'noSpeech',label:f('No speech')},{value:'either',label:f('Either detector')}]}/>
+   <div className="border-t border-zinc-200 pt-3 dark:border-zinc-700"><h3 className="text-sm font-medium">{f('Auto Cut')}</h3><Dropdown label={f('Regions to mark for deletion')} value={selection} onChange={setSelection} options={[{value:'overlap',label:f('Overlap only')},{value:'amplitude',label:f('Amplitude silence')},{value:'noSpeech',label:f('No speech')},{value:'either',label:f('Either detector')}]}/>
     <div className="mb-3 grid grid-cols-3 gap-2">{field('preHandle','Before speech (seconds)',0,5,.05)}{field('postHandle','After speech (seconds)',0,5,.05)}{field('mergeGap','Merge gaps (seconds)',0,5,.05)}</div>
-    <Button disabled={!cuts.length} onClick={()=>{useEditorStore.getState().cutRanges(cuts);setOpen(false);}}>{f('Delete detected regions')} ({cuts.length})</Button>
+    <Button disabled={!cuts.length} onClick={()=>{useEditorStore.getState().cutRanges(cuts);setOpen(false);}}>{f('Mark detected regions for deletion')} ({cuts.length})</Button>
    </div>
   </section>
  </div>,document.body)}</>;

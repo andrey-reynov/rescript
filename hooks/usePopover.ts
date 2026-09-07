@@ -51,7 +51,7 @@ export function usePopover({
     middleware: [
       offset(offsetMain),
       flip({ padding }),
-      shift({ padding }),
+      shift({ padding, crossAxis: true }),
     ],
   });
 

@@ -84,10 +84,10 @@ export function isFillerWord(text: string): boolean {
 
 /** Ids of all not-yet-deleted filler words in the transcript. */
 export function findFillerWordIds(words: Word[]): number[] {
-  return words.filter((w) => !w.deleted && isFillerWord(w.text)).map((w) => w.id);
+  return words.filter((w) => !w.transcriptRemoved && !w.deleted && isFillerWord(w.text)).map((w) => w.id);
 }
 
 /** Ids of deleted filler words — the ones "Restore filler words" brings back. */
 export function findDeletedFillerWordIds(words: Word[]): number[] {
-  return words.filter((w) => w.deleted && isFillerWord(w.text)).map((w) => w.id);
+  return words.filter((w) => !w.transcriptRemoved && w.deleted && isFillerWord(w.text)).map((w) => w.id);
 }
