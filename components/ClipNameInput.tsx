@@ -1,12 +1,12 @@
 "use client";
 import {useRef,useState} from 'react';
-import {Pencil} from 'lucide-react';
+import {Pencil,Scissors} from 'lucide-react';
 import {isCompositionKey} from '@/lib/keyboard';
 import ActionMenu from './ActionMenu';
 import {useForkI18n} from './I18nProvider';
 
 /** The displayed name becomes an input only while explicitly renaming. */
-export default function ClipNameInput({value,fallback,label,onCommit}:{value:string;fallback:string;label:string;onCommit:(name:string)=>void}){
+export default function ClipNameInput({value,fallback,label,onCommit,onMark}:{onMark?:()=>void;value:string;fallback:string;label:string;onCommit:(name:string)=>void}){
  const f=useForkI18n();
  const [draft,setDraft]=useState<string|null>(null);
  const canceled=useRef(false);
@@ -18,6 +18,6 @@ export default function ClipNameInput({value,fallback,label,onCommit}:{value:str
    onBlur={event=>{const name=event.currentTarget.value.trim();setDraft(null);if(!canceled.current&&name!==(value||fallback))onCommit(name);}}
    onKeyDown={event=>{event.stopPropagation();if(isCompositionKey(event.nativeEvent))return;if(event.key==='Enter'){event.preventDefault();event.currentTarget.blur();}else if(event.key==='Escape'){event.preventDefault();canceled.current=true;event.currentTarget.blur();}}}
    className="min-w-0 max-w-full rounded border border-indigo-400 bg-transparent px-1 text-xs outline-none"/>}
-  <ActionMenu label={label} actions={[{id:'rename',label:f('Rename clip'),icon:<Pencil size={13}/>,run:begin}]}/>
+  <ActionMenu label={f("Clip options")} actions={[...(onMark?[{id:"mark",label:f("Mark for deletion"),icon:<Scissors size={13}/>,run:onMark}]:[]),{id:'rename',label:f('Rename clip'),icon:<Pencil size={13}/>,run:begin}]}/>
  </div>;
 }

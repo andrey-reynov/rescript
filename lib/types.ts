@@ -1,5 +1,7 @@
 /** A single transcribed word, timed against the original media. */
 export interface Word {
+  /** Removed from written transcript only; source timing and media marks remain intact. */
+  transcriptRemoved?: boolean;
   correction?: import("./transcript-schema").CorrectionProvenance;
   /** Spoken language detected or requested for this speech region, when available. */
   language?: string;
@@ -47,8 +49,11 @@ export interface SpeakerInfo {
   name: string;
 }
 
+export interface ProjectMarker {id:string;time:number;name:string;description:string}
+
 /** Snapshot of all edit state for undo/redo. */
 export interface EditSnapshot {
+  markers?: ProjectMarker[];
   phrases?: import("./transcript-schema").PhraseGroup[];
   clipNames?: import("./transcript-schema").ClipName[];
   words: Word[];

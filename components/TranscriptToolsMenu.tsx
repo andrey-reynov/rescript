@@ -157,7 +157,7 @@ export default function TranscriptToolsMenu() {
               key={tool.key}
               type="button"
               role="menuitem"
-              title={tool.key==='remove-silences'?f('Gaps between recognized words; not measured acoustic silence.'):t(tool.titleKey, {
+              title={tool.key==='remove-fillers'?f('Mark filler words for deletion throughout the transcript'):tool.key==='restore-fillers'?f('Unmark filler words throughout the transcript'):tool.key==='remove-silences'?f('Gaps between recognized words; not measured acoustic silence.'):t(tool.titleKey, {
                 seconds: MIN_SILENCE_DURATION,
               })}
               onClick={() => {
@@ -169,7 +169,7 @@ export default function TranscriptToolsMenu() {
               <span className="shrink-0 text-zinc-400 dark:text-zinc-500">
                 <tool.Icon size={14} />
               </span>
-              <span className="flex-1">{tool.key==='remove-silences'?f('Cut transcript gaps'):tool.key==='restore-silences'?f('Restore empty cuts'):t(tool.labelKey)}</span>
+              <span className="flex-1">{tool.key==='remove-silences'?f('Mark transcript gaps for deletion'):tool.key==='restore-silences'?f('Unmark transcript gaps'):tool.key==='remove-fillers'?f('Mark fillers for deletion'):f('Unmark fillers for deletion')}</span>
               <span className="shrink-0 text-[11px] tabular-nums text-zinc-400 dark:text-zinc-500">
                 {count}
               </span>

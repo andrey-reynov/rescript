@@ -20,6 +20,7 @@ export interface ProjectData {
   transcriptLanguage: string;
   words: unknown[];
   phrases?: import("../lib/transcript-schema").PhraseGroup[];
+  markers?: import("../lib/types").ProjectMarker[];
   clipNames?: import("../lib/transcript-schema").ClipName[];
   transcriptView?: import("../lib/transcript-schema").TranscriptView;
   showDeleted: boolean;

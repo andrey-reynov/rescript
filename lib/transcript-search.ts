@@ -2,6 +2,7 @@ import type { Word } from './types';
 
 export interface TranscriptSearchIndex { text:string; offsets:number[]; words:Word[]; }
 export function buildTranscriptSearchIndex(words:Word[]):TranscriptSearchIndex {
+  words=words.filter(w=>!w.transcriptRemoved);
   const offsets:number[]=[];let length=0;
   const parts=words.map(word=>{offsets.push(length);const text=word.text.toLocaleLowerCase();length+=text.length+1;return text;});
   return {text:parts.join(' '),offsets,words};

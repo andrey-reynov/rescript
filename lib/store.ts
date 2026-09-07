@@ -1,9 +1,10 @@
 "use client";
+import {selectedTextGaps} from './selection-cleanup';
 import {applyAlignment,type AlignmentSelection} from './correction-alignment';
 import {normalizeSilenceSettings,type SilenceSettings,type AcousticAnalysis} from './silence-analysis';
 import {compatibleLanguage} from './model-capabilities';
 import {MODELS} from './models';
-import {transcriptBlocks,groupPhrase,replaceTimedText,selectedRange,type PhraseGroup,type ClipName,type TranscriptView} from './transcript-structure';
+import {spacePhraseWords,transcriptBlocks,groupPhrase,replaceTimedText,selectedRange,type PhraseGroup,type ClipName,type TranscriptView} from './transcript-structure';
 import type { SourceAudioLayout } from './audio-export';
 import { isReferencedMedia, type MediaInput } from './media-input';
 
@@ -13,6 +14,7 @@ import type {
   EditorStatus,
   ManualCut,
   ProgressInfo,
+  ProjectMarker,
   SceneBoundary,
   SpeakerInfo,
   TimeRange,
@@ -129,6 +131,11 @@ interface EditorState {
   speakers: SpeakerInfo[];
   manualCuts: ManualCut[];
   sceneBoundaries: SceneBoundary[];
+  markers: ProjectMarker[];
+  addMarker:(time:number)=>void;
+  updateMarker:(id:string,patch:Partial<Pick<ProjectMarker,"name"|"description">>)=>void;
+  removeMarker:(id:string)=>void;
+  closeSelectedTextGaps:()=>void;
   phrases: PhraseGroup[];
   clipNames: ClipName[];
   transcriptView: TranscriptView;
@@ -137,6 +144,7 @@ interface EditorState {
   setTranscriptView: (view:TranscriptView)=>void;
   selectWordRange: (ids:number[],extend?:boolean)=>void;
   selectWordSpan: (anchor:number,target:number)=>void;
+  toggleSelectedPhrase: ()=>void;
   groupSelectedPhrase: ()=>void;
   ungroupSelectedPhrase: ()=>void;
   renameClip: (time:number,name:string)=>void;
@@ -238,8 +246,11 @@ interface EditorState {
   restoreSelectedCut: () => boolean;
   /** Replace the selected (contiguous) words with corrected text. */
   correctWords: (ids: number[], text: string) => void;
+  removeTranscriptWords:(ids:number[])=>void;
+  moveText:(ids:number[],delta:number)=>void;
   applyWordAlignment: (selection:AlignmentSelection,result:Word[])=>void;
   /** Nudge a word's start/end on the timeline (may steal time from neighbors). */
+  adjustPhraseBounds:(ids:number[],start:number,end:number)=>void;
   adjustWordBounds: (id: number, start: number, end: number) => void;
   /** Insert a scene boundary at the playhead. */
   splitAtPlayhead: () => boolean;
@@ -284,7 +295,7 @@ function bumpAutosave() {
  * How many undo steps to keep.
  *
  * Snapshots share structure with the live state, but every edit replaces the
- * words array wholesale, so each entry pins a distinct copy — on an hour-long
+ * words array wholesale, so each entry pins a distinct copy â€” on an hour-long
  * transcript that is a few megabytes per step. Unbounded, a long editing
  * session grows without limit and never gives any of it back. A hundred steps
  * is far more than anyone walks back through interactively.
@@ -302,10 +313,10 @@ function snapshotOf(s: {
   speakers: SpeakerInfo[];
   manualCuts: ManualCut[];
   sceneBoundaries: SceneBoundary[];
-  phrases:PhraseGroup[];clipNames:ClipName[];
+  markers:ProjectMarker[];phrases:PhraseGroup[];clipNames:ClipName[];
 }): EditSnapshot {
   return {
-    phrases:s.phrases,clipNames:s.clipNames,
+    markers:s.markers,phrases:s.phrases,clipNames:s.clipNames,
     words: s.words,
     speakers: s.speakers,
     manualCuts: s.manualCuts,
@@ -315,7 +326,7 @@ function snapshotOf(s: {
 
 function snapshotsEqual(a: EditSnapshot, b: EditSnapshot): boolean {
   return (
-    a.phrases === b.phrases && a.clipNames === b.clipNames &&
+    a.markers === b.markers && a.phrases === b.phrases && a.clipNames === b.clipNames &&
     a.words === b.words &&
     a.speakers === b.speakers &&
     a.manualCuts === b.manualCuts &&
@@ -337,6 +348,7 @@ function pushEdit(
   next: Partial<
     Pick<
       EditorState,
+      | "markers"
       | "phrases"
       | "clipNames"
       | "words"
@@ -390,7 +402,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   speakers: [],
   manualCuts: [],
   sceneBoundaries: [],
-      phrases: [],clipNames: [],selectionAnchor:null,selectionAnchorIds:[],transcriptView:"clips",
+      markers: [],phrases: [],clipNames: [],selectionAnchor:null,selectionAnchorIds:[],transcriptView:"clips",
   showDeleted: true,
   skipDeletions: true,
   past: [],
@@ -443,7 +455,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       speakers,
       manualCuts: [],
       sceneBoundaries: [],
-      phrases: [],clipNames: [],selectionAnchor:null,selectionAnchorIds:[],transcriptView:"clips",
+      markers: [],phrases: [],clipNames: [],selectionAnchor:null,selectionAnchorIds:[],transcriptView:"clips",
       past: [],
       future: [],
       selectedClipIndex: null,
@@ -497,7 +509,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       speakers,
       manualCuts,
       sceneBoundaries,
-      phrases: record.phrases??[],clipNames:record.clipNames??[],selectionAnchor:null,selectionAnchorIds:[],transcriptView:record.transcriptView??"clips",
+      markers:(record.markers??[]).filter(m=>Number.isFinite(m.time)&&m.time>=0&&m.time<=record.duration),phrases: record.phrases??[],clipNames:record.clipNames??[],selectionAnchor:null,selectionAnchorIds:[],transcriptView:record.transcriptView??"clips",
       showDeleted: record.showDeleted,
       skipDeletions: record.skipDeletions ?? true,
       past: [],
@@ -801,18 +813,48 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
   correctWords: (ids,text)=>{
     const s=get();const chosen=new Set(ids);if(s.words.filter(w=>chosen.has(w.id)).map(w=>w.text).join(" ")===text.trim())return;const blocks=transcriptBlocks(s.words,getCutRanges(s.words,s.duration,s.manualCuts),s.sceneBoundaries,s.duration);
-    const words=replaceTimedText(s.words,ids,text,blocks);const valid=new Set(words.map(w=>w.id));
-    pushEdit(get,set,{words,phrases:s.phrases.map(g=>({...g,wordIds:g.wordIds.filter(id=>valid.has(id))})).filter(g=>g.wordIds.length>1),selectedWordIds:[]});
+    let words=replaceTimedText(s.words,ids,text,blocks);
+    const oldIds=new Set(s.words.map(w=>w.id)),replacement=words.filter(w=>!oldIds.has(w.id));
+    const touched=s.phrases.filter(g=>g.wordIds.some(id=>chosen.has(id)));
+    let phrases=s.phrases;
+    if(touched.length){
+      const members=new Set(touched.flatMap(g=>g.wordIds));
+      const wordIds=words.filter(w=>!w.transcriptRemoved&&(members.has(w.id)||replacement.some(r=>r.id===w.id))).map(w=>w.id);
+      const original=s.words.filter(w=>!w.transcriptRemoved&&(members.has(w.id)||chosen.has(w.id)));
+      words=spacePhraseWords(words,wordIds,Math.min(...original.map(w=>w.start)),Math.max(...original.map(w=>w.end)));
+      phrases=[...s.phrases.filter(g=>!touched.includes(g)),{...touched[0],wordIds}];
+    }
+    pushEdit(get,set,{words,phrases,selectedWordIds:[]});
+  },
+  removeTranscriptWords:ids=>{const s=get(),chosen=new Set(ids);if(!s.words.some(w=>chosen.has(w.id)&&!w.transcriptRemoved))return;
+    pushEdit(get,set,{words:s.words.map(w=>chosen.has(w.id)?{...w,transcriptRemoved:true}:w),selectedWordIds:[]});
+  },
+  moveText:(ids,delta)=>{const s=get(),selected=new Set(ids),members=s.words.filter(w=>selected.has(w.id)&&!w.transcriptRemoved);if(!members.length||!Number.isFinite(delta))return;
+    const start=Math.min(...members.map(w=>w.start)),end=Math.max(...members.map(w=>w.end));
+    const blocks=transcriptBlocks(s.words,getCutRanges(s.words,s.duration,s.manualCuts),s.sceneBoundaries,s.duration);
+    const block=blocks.find(b=>b.kind==='clip'&&b.start<=start+1e-7&&b.end>=end-1e-7);if(!block||members.some(w=>w.deleted))return;
+    const neighbors=s.words.filter(w=>!selected.has(w.id)&&!w.transcriptRemoved);
+    const lo=Math.max(block.start,...neighbors.filter(w=>w.end<=start).map(w=>w.end)),hi=Math.min(block.end,...neighbors.filter(w=>w.start>=end).map(w=>w.start));
+    delta=Math.max(lo-start,Math.min(hi-end,delta));if(Math.abs(delta)<1e-7)return;
+    pushEdit(get,set,{words:s.words.map(w=>selected.has(w.id)&&!w.transcriptRemoved?{...w,start:w.start+delta,end:w.end+delta,correction:w.correction?{...w.correction,timing:'approximate' as const}:{sourceWordIds:[w.id],sourceStart:w.start,sourceEnd:w.end,originalText:w.text,timing:'approximate' as const}}:w).sort((a,b)=>a.start-b.start||a.id-b.id)});
   },
   applyWordAlignment:(selection,result)=>{const s=get();const blocks=transcriptBlocks(s.words,getCutRanges(s.words,s.duration,s.manualCuts),s.sceneBoundaries,s.duration);const words=applyAlignment(s.words,selection,result,blocks);pushEdit(get,set,{words});},
   setSilenceSettings:value=>{set({silenceSettings:normalizeSilenceSettings({...get().silenceSettings,...value})});bumpAutosave();},
   setTranscriptView:transcriptView=>{set({transcriptView});bumpAutosave();},
   selectWordSpan:(anchor,target)=>{const s=get();set({selectionAnchor:anchor,selectionAnchorIds:[anchor],selectedWordIds:selectedRange(s.words,anchor,[target]),selectedClipIndex:null,selectedCutIndex:null});},
   selectWordRange:(ids,extend=false)=>{const s=get();const anchor=extend?s.selectionAnchor??ids[0]:ids[0];const anchorIds=extend&&s.selectionAnchor!==null?(s.selectionAnchorIds.includes(anchor)?s.selectionAnchorIds:[anchor]):ids;set({selectionAnchor:anchor??null,selectionAnchorIds:anchorIds,selectedWordIds:extend?selectedRange(s.words,anchor,[...anchorIds,...ids]):ids,selectedClipIndex:null,selectedCutIndex:null});},
-  groupSelectedPhrase:()=>{const s=get();const blocks=transcriptBlocks(s.words,getCutRanges(s.words,s.duration,s.manualCuts),s.sceneBoundaries,s.duration);pushEdit(get,set,{phrases:groupPhrase(s.words,s.phrases,s.selectedWordIds,blocks,crypto.randomUUID())});},
-  ungroupSelectedPhrase:()=>{const s=get();const selected=new Set(s.selectedWordIds);pushEdit(get,set,{phrases:s.phrases.filter(g=>!g.wordIds.some(id=>selected.has(id)))});},
+  closeSelectedTextGaps:()=>{const s=get();const blocks=transcriptBlocks(s.words,getCutRanges(s.words,s.duration,s.manualCuts),s.sceneBoundaries,s.duration);const gaps=selectedTextGaps(s.words,s.selectedWordIds,blocks),targets=new Map(gaps.map(g=>[g.leftId,g.end]));
+    if(targets.size)pushEdit(get,set,{words:s.words.map(w=>targets.has(w.id)?{...w,end:targets.get(w.id)!,correction:w.correction?{...w.correction,timing:'approximate' as const}:{sourceWordIds:[w.id],sourceStart:w.start,sourceEnd:w.end,originalText:w.text,timing:'approximate' as const}}:w)});
+  },
+  addMarker:time=>{const s=get();if(!Number.isFinite(time)||s.duration<=0)return;pushEdit(get,set,{markers:[...s.markers,{id:crypto.randomUUID(),time:Math.max(0,Math.min(s.duration,time)),name:'',description:''}].sort((a,b)=>a.time-b.time)});},
+  updateMarker:(id,patch)=>{const s=get();const old=s.markers.find(m=>m.id===id);if(!old)return;const next={...old,...patch};if(next.name===old.name&&next.description===old.description)return;pushEdit(get,set,{markers:s.markers.map(m=>m.id===id?next:m)});},
+  removeMarker:id=>{const s=get();if(s.markers.some(m=>m.id===id))pushEdit(get,set,{markers:s.markers.filter(m=>m.id!==id)});},
+  toggleSelectedPhrase:()=>{const s=get();const ids=new Set(s.selectedWordIds);const exact=s.phrases.some(g=>g.wordIds.length===ids.size&&g.wordIds.every(id=>ids.has(id)));if(exact)s.ungroupSelectedPhrase();else s.groupSelectedPhrase();},
+  groupSelectedPhrase:()=>{const s=get();const blocks=transcriptBlocks(s.words,getCutRanges(s.words,s.duration,s.manualCuts),s.sceneBoundaries,s.duration);const phrases=groupPhrase(s.words,s.phrases,s.selectedWordIds,blocks,crypto.randomUUID());const members=s.words.filter(w=>s.selectedWordIds.includes(w.id));pushEdit(get,set,{phrases,words:spacePhraseWords(s.words,s.selectedWordIds,Math.min(...members.map(w=>w.start)),Math.max(...members.map(w=>w.end)))});},
+  ungroupSelectedPhrase:()=>{const s=get();const selected=new Set(s.selectedWordIds);let words=s.words;const removed=s.phrases.filter(g=>g.wordIds.some(id=>selected.has(id)));if(!removed.length)return;for(const g of removed){const members=words.filter(w=>g.wordIds.includes(w.id));if(members.length)words=spacePhraseWords(words,g.wordIds,Math.min(...members.map(w=>w.start)),Math.max(...members.map(w=>w.end)));}pushEdit(get,set,{words,phrases:s.phrases.filter(g=>!removed.includes(g))});},
   renameClip:(time,name)=>{const s=get();const block=transcriptBlocks(s.words,getCutRanges(s.words,s.duration,s.manualCuts),s.sceneBoundaries,s.duration).find(b=>b.kind==='clip'&&b.start<=time&&b.end>time);if(!block)return;const retained=s.clipNames.filter(n=>n.time<block.start||n.time>=block.end);pushEdit(get,set,{clipNames:name.trim()?[...retained,{id:crypto.randomUUID(),time:(block.start+block.end)/2,name:name.trim()}]:retained});},
   splitBeforeSelection:()=>{const s=get();const selected=new Set(s.selectedWordIds);const first=s.words.find(w=>selected.has(w.id));if(!first)return false;const cuts=getCutRanges(s.words,s.duration,s.manualCuts);if(!canSplitAt(first.start,s.duration,cuts,s.sceneBoundaries))return false;pushEdit(get,set,{sceneBoundaries:[...s.sceneBoundaries,{id:s.nextBoundaryId,time:first.start}].sort((a,b)=>a.time-b.time),nextBoundaryId:s.nextBoundaryId+1});return true;},
+  adjustPhraseBounds:(ids,start,end)=>{const s=get();const members=s.words.filter(w=>ids.includes(w.id));if(members.length<2)return;const lo=Math.min(...members.map(w=>w.start)),hi=Math.max(...members.map(w=>w.end));const block=transcriptBlocks(s.words,getCutRanges(s.words,s.duration,s.manualCuts),s.sceneBoundaries,s.duration).find(b=>b.kind==='clip'&&b.start<=lo+1e-7&&b.end>=hi-1e-7);if(!block)return;start=Math.max(block.start,Math.min(start,block.end-.02));end=Math.min(block.end,Math.max(end,start+.02));if(Math.abs(start-lo)<1e-7&&Math.abs(end-hi)<1e-7)return;pushEdit(get,set,{words:spacePhraseWords(s.words,ids,start,end)});},
   adjustWordBounds: (id,start,end)=>{const s=get();const words=applyWordBounds(s.words,id,start,end,s.duration);if(words)pushEdit(get,set,{words});},
   splitAtPlayhead: () => {
     const s = get();
@@ -858,7 +900,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     );
     if (!result) return;
 
-    // A split point sitting on the dragged edge *is* that edge — it has to move
+    // A split point sitting on the dragged edge *is* that edge â€” it has to move
     // with it, or the span the drag reclaims becomes an orphan clip.
     const sceneBoundaries = carrySceneBoundaries(s.sceneBoundaries, from, to);
 
@@ -919,7 +961,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     if (!s.gestureActive) return;
     const last = s.past[s.past.length - 1];
     if (last && snapshotsEqual(last, snapshotOf(s))) {
-      // No net change — drop the empty undo entry.
+      // No net change â€” drop the empty undo entry.
       set({ gestureActive: false, past: s.past.slice(0, -1) });
     } else {
       set({ gestureActive: false });
@@ -928,19 +970,19 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   undo: () => {
-    const { past, future, words, speakers, manualCuts, sceneBoundaries,phrases,clipNames } =
+    const { past, future, words, speakers, manualCuts, sceneBoundaries,markers,phrases,clipNames } =
       get();
     if (past.length === 0) return;
     const prev = past[past.length - 1];
     set({
-      phrases:prev.phrases??[],clipNames:prev.clipNames??[],selectionAnchor:null,selectionAnchorIds:[],
+      markers:prev.markers??[],phrases:prev.phrases??[],clipNames:prev.clipNames??[],selectionAnchor:null,selectionAnchorIds:[],
       words: prev.words,
       speakers: prev.speakers,
       manualCuts: prev.manualCuts,
       sceneBoundaries: prev.sceneBoundaries,
       past: past.slice(0, -1),
       future: [
-        { words, speakers, manualCuts, sceneBoundaries,phrases,clipNames },
+        { words, speakers, manualCuts, sceneBoundaries,markers,phrases,clipNames },
         ...future,
       ],
       selectedClipIndex: null,
@@ -951,18 +993,18 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     bumpAutosave();
   },
   redo: () => {
-    const { past, future, words, speakers, manualCuts, sceneBoundaries,phrases,clipNames } =
+    const { past, future, words, speakers, manualCuts, sceneBoundaries,markers,phrases,clipNames } =
       get();
     if (future.length === 0) return;
     const next = future[0];
     set({
-      phrases:next.phrases??[],clipNames:next.clipNames??[],selectionAnchor:null,selectionAnchorIds:[],
+      markers:next.markers??[],phrases:next.phrases??[],clipNames:next.clipNames??[],selectionAnchor:null,selectionAnchorIds:[],
       words: next.words,
       speakers: next.speakers,
       manualCuts: next.manualCuts,
       sceneBoundaries: next.sceneBoundaries,
       future: future.slice(1),
-      past: pushHistory(past, { words, speakers, manualCuts, sceneBoundaries,phrases,clipNames }),
+      past: pushHistory(past, { words, speakers, manualCuts, sceneBoundaries,markers,phrases,clipNames }),
       selectedClipIndex: null,
       selectedCutIndex: null,
       selectedWordIds: [],
@@ -1028,7 +1070,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       speakers: [],
       manualCuts: [],
       sceneBoundaries: [],
-      phrases: [],clipNames: [],selectionAnchor:null,selectionAnchorIds:[],transcriptView:"clips",
+      markers: [],phrases: [],clipNames: [],selectionAnchor:null,selectionAnchorIds:[],transcriptView:"clips",
       past: [],
       future: [],
       selectedClipIndex: null,

@@ -13,3 +13,11 @@ store.setState({videoFile:new File([],'fixture.wav'),mediaKind:'audio',skipTrans
 const long:AcousticAnalysis={...analysis,duration:3600,frameSeconds:.032,rms:Array(112500).fill(.1),speech:Array(112500).fill(.8)};
 const began=performance.now();const result=silenceDetections(long,normalizeSilenceSettings());assert.equal(result.ranges.length,0);assert.ok(performance.now()-began<1000,'hour-long analysis remains responsive');
 console.log('Silence state: explicit deletion, undo, settings persistence and hour-long projection passed.');
+
+// Visibility is a saved display preference, not a destructive edit or analysis reset.
+const prior=store.getState();store.getState().setSilenceSettings({visible:false});
+assert.equal(store.getState().silenceSettings.visible,false);
+assert.strictEqual(store.getState().acousticAnalysis,prior.acousticAnalysis);
+assert.strictEqual(store.getState().words,prior.words);assert.strictEqual(store.getState().manualCuts,prior.manualCuts);
+store.setState({videoFile:new File([],'fixture.wav'),mediaKind:'audio',skipTranscription:true});assert.equal(projectPayload().silenceSettings.visible,false);store.setState({videoFile:null});
+store.getState().setSilenceSettings({visible:true});assert.equal(store.getState().silenceSettings.visible,true);

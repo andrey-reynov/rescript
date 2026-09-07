@@ -117,14 +117,14 @@ export default function Popover({
       if (escapeStopPropagation) e.stopPropagation();
       onOpenChange(false);
     };
-    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("pointerdown", onPointer, true);
     document.addEventListener(
       "keydown",
       onKey,
       escapeStopPropagation ? true : undefined
     );
     return () => {
-      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("pointerdown", onPointer, true);
       document.removeEventListener(
         "keydown",
         onKey,
@@ -195,15 +195,23 @@ export function PopoverContent({
       hidden={hidden ?? !open}
       className={cx(
         panelChrome && POPOVER_PANEL,
+        "max-h-[calc(100dvh-16px)] overflow-y-auto overscroll-contain",
         className,
         open ? undefined : "pointer-events-none"
       )}
       style={
         open
-          ? { ...floatingStyles, ...style }
+          ? { ...floatingStyles, overflowY:"auto", overscrollBehavior:"contain", maxHeight:"calc(100dvh - 16px)", ...style }
           : { ...floatingStyles, ...style, display: "none" }
       }
       {...rest}
+      onKeyDown={e=>{rest.onKeyDown?.(e);if(e.defaultPrevented||e.currentTarget.getAttribute('role')!=='menu'||!['ArrowDown','ArrowUp','Home','End'].includes(e.key))return;
+        const target=e.target as HTMLElement;if(target.matches('input,textarea,[contenteditable="true"]'))return;
+        const items=[...e.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')].filter(el=>el.getClientRects().length);const at=items.indexOf(document.activeElement as HTMLButtonElement);
+        if(items.length){e.preventDefault();e.stopPropagation();items[e.key==='Home'?0:e.key==='End'?items.length-1:(at+(e.key==='ArrowDown'?1:-1)+items.length)%items.length]?.focus();}
+      }}
+      onWheel={e=>{e.stopPropagation();rest.onWheel?.(e);}}
+      onFocusCapture={e=>{(e.target as HTMLElement).scrollIntoView?.({block:"nearest"});rest.onFocusCapture?.(e);}}
     >
       {children}
     </div>

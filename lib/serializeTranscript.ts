@@ -68,7 +68,7 @@ export function serializeTranscript(
   options: SerializeOptions = {}
 ): string {
   const speakers = options.speakers ?? speakersFromWords(words);
-  if (format === "json") return serializeJson(words, speakers);
+  if (format === "json") return serializeJson(words.filter(w=>!w.transcriptRemoved), speakers);
   if (format === "txt" || format === "md") {
     return serializeDocument(words, format, { ...options, speakers });
   }
@@ -178,7 +178,7 @@ function prepareCaptionWords(
 
 /** Keep words that are not deleted and whose midpoint survives the cut list. */
 function isWordKept(word: Word, cuts: TimeRange[]): boolean {
-  if (word.deleted) return false;
+  if (word.deleted || word.transcriptRemoved) return false;
   const mid = (word.start + word.end) / 2;
   return !cuts.some((c) => mid >= c.start && mid < c.end);
 }

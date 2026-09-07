@@ -8,7 +8,7 @@ store.getState().selectWordRange([2]);store.getState().selectWordRange([4],true)
 store.getState().groupSelectedPhrase();assert.equal(store.getState().phrases.length,1);store.getState().undo();assert.equal(store.getState().phrases.length,0);store.getState().redo();assert.equal(store.getState().phrases.length,1);
 store.getState().renameClip(3,'Chapter');assert.equal(store.getState().clipNames[0].name,'Chapter');store.getState().undo();assert.equal(store.getState().clipNames.length,0);store.getState().redo();
 store.getState().selectWordRange([3]);assert.equal(store.getState().splitBeforeSelection(),true);assert.equal(store.getState().splitBeforeSelection(),false);assert.equal(store.getState().sceneBoundaries.length,1);assert.equal(store.getState().currentTime,0);
-store.getState().selectWordRange([0,1]);store.getState().correctWords([0,1],'replacement phrase');assert.equal(store.getState().words[0].correction?.timing,'approximate');store.getState().undo();assert.deepEqual(store.getState().words,words);
+const beforeCorrection=store.getState().words;store.getState().selectWordRange([0,1]);store.getState().correctWords([0,1],'replacement phrase');assert.equal(store.getState().words[0].correction?.timing,'approximate');store.getState().undo();assert.deepEqual(store.getState().words,beforeCorrection);
 store.setState({videoFile:new File([],"test.wav"),mediaKind:"audio",skipTranscription:true});const payload=projectPayload();store.setState({videoFile:null});assert.ok(payload);assert.deepEqual(payload.clipNames,store.getState().clipNames);assert.deepEqual(payload.phrases,store.getState().phrases);
 console.log('Transcript state: anchored ranges, undo/redo, explicit split, correction and persistence payload passed.');
 

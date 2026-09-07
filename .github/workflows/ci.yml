@@ -41,6 +41,9 @@ jobs:
       - name: UI localization tests
         run: npm run test:i18n
 
+      - name: Plan 1 editing regression tests
+        run: npx tsx tests/plan-one-test.ts
+
       - name: Timeline export tests
         run: npm run test:timeline
 

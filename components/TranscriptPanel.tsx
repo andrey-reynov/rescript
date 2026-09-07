@@ -1,4 +1,7 @@
 "use client";
+import {selectionCleanupActions} from './SelectionCleanup';
+import MarkersPanel from "./MarkersPanel";
+import Dropdown from "./Dropdown";
 
 import { useVirtualizer, defaultRangeExtractor } from "@tanstack/react-virtual";
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -147,7 +150,8 @@ export default function TranscriptPanel() {
   const [realignment,setRealignment]=useState<{selection:AlignmentSelection;projectId:string}|null>(null);
   const view=useEditorStore(s=>s.transcriptView),clipNames=useEditorStore(s=>s.clipNames);
   const { t } = useI18n();
-  const words = useEditorStore((s) => s.words);
+  const allWords = useEditorStore((s) => s.words);
+  const words = useMemo(()=>allWords.filter(w=>!w.transcriptRemoved),[allWords]);
   const sceneBoundaries = useEditorStore((s) => s.sceneBoundaries);
   const duration = useEditorStore((s) => s.duration);
   const status = useEditorStore((s) => s.status);
@@ -405,6 +409,7 @@ export default function TranscriptPanel() {
     if(isCompositionKey(e.nativeEvent))return;
     if(e.key==='Enter'){e.preventDefault();e.stopPropagation();useEditorStore.getState().splitBeforeSelection();}
   };
+  const [panel,setPanel]=useState('transcript');
   const busy = status === "preparing" || status === "transcribing";
 
   return (
@@ -415,10 +420,8 @@ export default function TranscriptPanel() {
       {/* Floats above the scroller rather than sticking inside it, so the
           rubber-band overscroll only carries the transcript, not the bar. */}
       <div className="absolute inset-x-0 top-0 z-10 flex h-10 items-center gap-2 border-b border-zinc-100/80 bg-white/75 px-3 backdrop-blur-md sm:px-4 dark:border-zinc-800/80 dark:bg-zinc-900/75">
-        <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
-          {t("transcript.header")}
-        </span>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="shrink-0"><Dropdown variant="button" label={f('Panel')} value={panel} options={[{value:'transcript',label:t('transcript.header')},{value:'markers',label:f('Markers')}]} onChange={setPanel}/></div>
+        <div style={{display:panel==='markers'?'none':undefined}} className="ml-auto flex items-center gap-2">
           {deletedCount > 0 && (
             <span className="rounded-md bg-red-50 px-2 py-0.5 text-[9px] font-medium text-red-600 line-clamp-1 line-through dark:bg-red-950/40 dark:text-red-400">
               {t(
@@ -433,7 +436,7 @@ export default function TranscriptPanel() {
           {status === "ready" && <TranscriptSearch />}
           <input ref={importInputRef} type="file" accept={TRANSCRIPT_ACCEPT} className="sr-only" onChange={e=>{const files=Array.from(e.target.files??[]);e.target.value='';void handleImportTranscript(files);}}/>
           <ActionMenu label={f('Transcript options')} actions={[
-            {id:'visibility',group:f('Visibility'),label:f('Hide deleted words'),icon:<EyeOff size={14}/>,checked:!showDeleted,run:toggleShowDeleted},
+            {id:'visibility',group:f('Visibility'),label:f('Hide marked words'),icon:<EyeOff size={14}/>,checked:!showDeleted,run:toggleShowDeleted},
             ...(['clips','speakers','continuous'] as const).map(mode=>({id:mode,group:f('Text layout'),label:f(mode==='clips'?'By clip':mode==='speakers'?'By speaker':'Continuous text'),icon:<Eye size={14}/>,checked:view===mode,radio:true,run:()=>useEditorStore.getState().setTranscriptView(mode)})),
             {id:'correct',group:f('Text editing'),label:f('Correct text'),icon:<Pencil size={14}/>,disabled:status!=='ready'||!selectedWordIds.length,run:()=>beginCorrection(selectedWordIds)},
             {id:'realign',group:f('Text editing'),label:f('Realign selected text'),icon:<RotateCcw size={14}/>,disabled:status!=='ready'||!selectedWordIds.length||!useEditorStore.getState().projectId||['running','preparing'].includes(useEditorStore.getState().jobState??''),run:contextRun(()=>{const state=useEditorStore.getState();setRealignment({selection:alignmentSelection(words,selectedWordIds,blocks),projectId:state.projectId!});})},
@@ -442,7 +445,9 @@ export default function TranscriptPanel() {
         </div>
       </div>
 
+      {panel==='markers'&&<MarkersPanel/>}
       <div
+        style={{display:panel==='markers'?'none':undefined}}
         ref={scrollRef}
         onMouseDownCapture={event=>{if(event.button!==0)return;const word=(event.target as HTMLElement).closest<HTMLElement>('[data-wid]');if(word){dragAnchorRef.current=Number(word.dataset.wid);setDragAnchor(dragAnchorRef.current);}}}
         className="scrollbar-none relative min-h-0 flex-1 overflow-y-auto pt-10 scroll-pt-10"
@@ -510,9 +515,9 @@ export default function TranscriptPanel() {
                     />
 </>}
                     {view==='clips'&&turn.first&&turn.block&&<div className="mb-2 flex items-center gap-2 text-xs text-zinc-500">
-                      {turn.block.kind==='deleted'?<span className="text-red-500">{f('Deleted')} · {intervalDuration(turn.block.end-turn.block.start,f('s'))}{!showDeleted&&hiddenSelectionCount(turn.sourceWordIds,selectedIds,cutOutIds)>0&&<span role="status" className="ml-2 text-zinc-500">{f('Hidden selected words: {count}',{count:hiddenSelectionCount(turn.sourceWordIds,selectedIds,cutOutIds)})}</span>}</span>:<>
+                      {turn.block.kind==='deleted'?<span className="text-red-500">{f('Marked for deletion')} · {intervalDuration(turn.block.end-turn.block.start,f('s'))}{!showDeleted&&hiddenSelectionCount(turn.sourceWordIds,selectedIds,cutOutIds)>0&&<span role="status" className="ml-2 text-zinc-500">{f('Hidden selected words: {count}',{count:hiddenSelectionCount(turn.sourceWordIds,selectedIds,cutOutIds)})}</span>}</span>:<>
                         <button onClick={()=>{useEditorStore.getState().selectWordRange(turn.sourceWordIds);useEditorStore.getState().setSelectedClipIndex(turn.block!.clipIndex!);}}>{(turn.block.clipIndex??0)+1}</button><span aria-hidden>·</span>
-                        <ClipNameInput label={f('Clip name')} fallback={f('Clip {number}',{number:(turn.block.clipIndex??0)+1})} value={turn.block.name??''} onCommit={name=>useEditorStore.getState().renameClip((turn.block!.start+turn.block!.end)/2,name)}/>
+                        <ClipNameInput onMark={()=>useEditorStore.getState().cutRanges([{start:turn.block!.start,end:turn.block!.end}])} label={f('Clip name')} fallback={f('Clip {number}',{number:(turn.block.clipIndex??0)+1})} value={turn.block.name??''} onCommit={name=>useEditorStore.getState().renameClip((turn.block!.start+turn.block!.end)/2,name)}/>
                         {turn.block.splitId!==undefined&&<button title={f('Join clips')} onClick={()=>removeSceneBoundary(turn.block!.splitId!)}><Merge size={13}/></button>}
                       </>}
                     </div>}
@@ -560,7 +565,7 @@ export default function TranscriptPanel() {
                     className="flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-zinc-700 transition hover:bg-red-50 hover:text-red-600 dark:text-zinc-200 dark:hover:bg-red-950/50 dark:hover:text-red-400"
                   >
                     <Scissors size={13} />
-                    {t("transcript.cut")}
+                    {f("Mark for deletion")}
                   </button>
                 )}
                 {selection.anyDeleted && (
@@ -569,7 +574,7 @@ export default function TranscriptPanel() {
                     className="flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-zinc-700 transition hover:bg-emerald-50 hover:text-emerald-600 dark:text-zinc-200 dark:hover:bg-emerald-950/40 dark:hover:text-emerald-400"
                   >
                     <RotateCcw size={13} />
-                    {t("common.restore")}
+                    {f("Unmark for deletion")}
                   </button>
                 )}
                 <button
@@ -612,8 +617,8 @@ export default function TranscriptPanel() {
       {editError&&<div role="alert" className="absolute bottom-4 left-4 z-50 rounded bg-white p-2 text-sm text-red-600 shadow dark:bg-zinc-900" onClick={()=>setEditError('')}>{f(editError)}</div>}
       {wordContext&&<ContextMenu label={f('Text actions')} point={wordContext} onClose={()=>setWordContext(null)} actions={[
         {id:'seek',label:f('Go to word'),icon:<ArrowDown size={13}/>,run:()=>{const word=words.find(w=>w.id===wordContext.id);if(word)useEditorStore.getState().seekTo(word.start);}},
-        {id:'cut',label:t('transcript.cut'),icon:<Scissors size={13}/>,shortcut:'Delete',disabled:status!=='ready',run:()=>deleteWords(selectedWordIds)},
-        {id:'restore',label:t('common.restore'),icon:<RotateCcw size={13}/>,disabled:!selectedWordIds.some(id=>cutOutIds.has(id)),run:()=>restoreWords(selectedWordIds)},
+        ...selectionCleanupActions(f),
+        {id:'restore',label:f('Unmark for deletion'),icon:<RotateCcw size={13}/>,disabled:!selectedWordIds.some(id=>cutOutIds.has(id)),run:()=>restoreWords(selectedWordIds)},
         {id:'correct',label:t('transcript.correct'),icon:<Pencil size={13}/>,disabled:status!=='ready',run:()=>beginCorrection(selectedWordIds)},
         {id:'realign',label:f('Realign selected text'),icon:<RotateCcw size={13}/>,disabled:status!=='ready'||!useEditorStore.getState().projectId||['running','preparing'].includes(useEditorStore.getState().jobState??''),run:contextRun(()=>{const state=useEditorStore.getState();setRealignment({selection:alignmentSelection(words,selectedWordIds,blocks),projectId:state.projectId!});})},
         {id:'split',label:f('Split clip'),icon:<Merge size={13}/>,shortcut:'Enter',disabled:status!=='ready',run:()=>{useEditorStore.getState().splitBeforeSelection();}},

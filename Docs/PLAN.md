@@ -1,7 +1,56 @@
-# Current plan
+# Plan 1 — completed in 1.5.7
 
-The timeline selection, phrase editing, snapping, shortcuts and zoom update is complete. See [Timeline-Selection-and-Snapping.md](Timeline-Selection-and-Snapping.md) for the interaction contract and verification. Earlier completed work remains in [Completed-Plan-Items.md](Completed-Plan-Items.md).
+Implemented behavior and validation: [Plan-1-Editing-Update.md](Plan-1-Editing-Update.md).
 
-## Later — subtitles on video
+Editing-tool fixes, markers and the [phrase timing/playhead revision](Phrase-Timing-and-Playhead.md) are complete. See [Editing-Tools-and-Markers.md](Editing-Tools-and-Markers.md) for controls and validation. Earlier work is recorded in [Timeline-Selection-and-Snapping.md](Timeline-Selection-and-Snapping.md) and [Completed-Plan-Items.md](Completed-Plan-Items.md).
 
-- [ ] Display subtitles directly over the video image. Placement, styling, editing and export behavior will be specified by the user later. Do not implement speculative subtitle tools yet.
+## Fix — preserve groups after text editing
+
+- [x] Editing a grouped phrase must retain it as one group in both the timeline and transcript, rather than splitting it into separate word blocks. Preserve group identity and update membership when replacement text changes the word count. Keep the edited phrase's current time range and evenly distribute replacement words within it; do not restore old word sizes. Verify single-word and multi-word replacements, Undo/Redo, and save/reopen. Only an explicit Ungroup action should ungroup the phrase.
+
+## Feature — remove text without cutting media
+
+- [x] Add an explicit Remove from transcript action for selected words or phrases (for example, a filler word). Omit the selected text from the transcript and transcript/subtitle exports while keeping its original audio and video playing normally. This must not create a deletion/skip region, shorten the timeline, or alter media exports. Keep this action distinct from the Mark for deletion action and Hide deleted words view setting. Preserve source timing and provenance internally, keep surrounding text synchronized and existing groups intact, and support Undo/Redo and save/reopen. Acceptance: removing a filler word removes only its written text; playback and exported video still contain the filler, with unchanged duration and surrounding caption timing.
+
+## Feature — selection-only filler and gap cleanup
+
+- [x] Add context-menu cleanup tools for text selected in either the Transcript area or the timeline text lane. Offer Filler words and Transcript gaps as separate cleanup targets, with a choice to remove them from the transcript or mark their source ranges for deletion. Preserve and synchronize the selection between both views when opening the context menu.
+- [x] Apply cleanup only within the current selection, never implicitly to the full video. Restrict filler matching to selected words and gap processing to the selected source-time intervals. Do not include unselected intervals between disjoint selections, expand marks beyond selection boundaries, or modify neighboring clips. Disable these actions without a valid selection and show a clear no-matches state when appropriate.
+- [x] Actual removal of filler text means Remove from transcript (not merely hiding or marking it): remove the written filler while retaining its audio/video, consistent with the text-only removal feature above. Mark for deletion instead retains the project/source content and excludes the matching media ranges from the edited export. Do not erase original source files.
+- [x] Keep transcript-gap cleanup distinct from silence detection: a gap in word/block coverage is not proof of acoustic silence. Preserve the earlier Remove gaps behavior of extending text blocks only; media exclusion requires Mark for deletion. For an empty gap, Close text gaps extends text only; Mark for deletion explicitly excludes its media range.
+- [x] Acceptance: the same selection in either view produces the same cleanup result; only matching selected fillers/gaps change, unrelated selected text and all unselected content remain intact, grouping and synchronization are retained, and the operation supports Undo/Redo and save/reopen.
+
+## UI — tool groups and scrollable menus
+
+- [x] Organize timeline tools into labeled groups with dividers (for example: editing, text/phrases, playback/navigation, and analysis). Keep related actions together and preserve icons, shortcut hints, checkmarks, favorites and disabled states. Final group names and placement can be refined during planning.
+- [x] Enable vertical scrolling for all meatballs menus and option-rich dropdowns when their contents exceed the available height. Bound menu height to the viewport, keep every option reachable with wheel/trackpad and keyboard, and scroll the focused option into view. Scrolling inside an open menu must not scroll or zoom the underlying timeline/page. Preserve outside-click dismissal and existing long-label hover behavior. Verify long lists, small windows and nested menus.
+
+## UI and behavior — clip options and deletion terminology
+
+- [x] Rename the clip meatballs menu heading from Clip name to Clip options. Retain renaming and add Mark for deletion, targeting the clip's full source-time range.
+- [x] Use Mark for deletion consistently for reversible media exclusions in toolbars, menus and tooltips. Marked ranges remain in the project and original source; they are omitted from the edited video/audio export and optionally skipped during playback. Use Unmark for deletion for restoring a marked range. Keep Remove from transcript explicitly separate: it removes written text and captions without cutting the corresponding media. Neither action deletes the original source file.
+- [x] Verify marking/unmarking a clip, Undo/Redo, save/reopen and export synchronization. Changing labels must preserve existing shortcuts, favorites and saved deletion marks.
+
+## Timeline — moving text and selecting time ranges
+
+- [x] Drag the body of a word block or phrase group above the waveform to move its entire timing range while preserving duration, group identity and relative word timing. Edge handles continue to resize start/end independently. Update the transcript and timeline together, respect source bounds and existing snapping settings, and save the drag as one undoable change. This retimes text; it does not move or cut source audio/video. Verify individual words and grouped phrases, Undo/Redo and save/reopen.
+- [x] Limit continuous left-button drag seeking to the time ruler (timestamps above the waveform and text blocks). Holding and moving there makes the playhead follow the cursor. A plain waveform click still seeks; dragging on the waveform selects a time range instead of scrubbing. Use a movement threshold to distinguish clicks from drags and avoid accidental seeking when moving text blocks. Preserve existing Shift range selection and text-lane selection gestures.
+- [x] Offer Mark selected range for deletion for a waveform time selection. Support dragging in either direction and show selection feedback; releasing the mouse only selects, and marking requires the explicit action. Keep a separate Add deletion mark action that creates the existing approximately three-second, resizable mark at the clicked position (or playhead when invoked from the toolbar), bounded by the source duration. A marked range offers Unmark for deletion. Keep selection, marking and playback skipping as distinct operations.
+- [x] Verify the gesture distinction: ruler drag seeks continuously, waveform click seeks, waveform drag selects, text-body drag retimes, and text-edge drag resizes. Check marking/unmarking selected ranges, persistence, Undo/Redo and unchanged media duration when only text timing is moved.
+
+
+## Low priority — timeline zoom slider
+
+- [x] Replace the Zoom out, Full view and Zoom in buttons with a timeline zoom slider. Its range must include fitting the entire timeline and the existing close-up zoom levels. Support pointer dragging and keyboard adjustment, keep existing wheel zoom available, and keep the slider synchronized with the current zoom. This changes the timeline view only, not media timing or edits.
+
+# Plan 2 — following update: live captions and styling
+
+Status: planning only. Implement after Plan 1; no implementation is authorized yet.
+
+- [ ] Display live captions from timed text blocks/groups in the video preview, synchronized with transcript edits and timeline timing.
+- [ ] Add a safe-zone guide toggle to the preview's top-right meatballs menu. Provide four adjustable margins, independent or linked by horizontal (left/right) and vertical (top/bottom) pairs.
+- [ ] Anchor captions to the bottom margin, wrap long text upward within the safe zone, and recalculate layout when text, font size, weight or other styling changes.
+- [ ] Add Caption style... to open a font editor in the Transcript/Markers panel: font family, size, bold, italic, underline, strikethrough, color, outline and shadow where supported.
+- [ ] Support optional caption burn-in for video export and editable captions/titles in timeline export where verified, with a separate caption-file fallback. Prioritize Resolve and minimize finishing work while retaining compatibility with other editors where possible.
+
+See [Subtitle-Styling-and-Resolve.md](Subtitle-Styling-and-Resolve.md) for the full Plan 2 behavior, export constraints and acceptance criteria.
