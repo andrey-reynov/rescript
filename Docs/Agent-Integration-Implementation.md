@@ -50,3 +50,8 @@ Verified the packaged app opens the independent draft and retains its saved feed
 Final regression run: all 56 `tests/*-test.ts` files passed, with FFmpeg/FFprobe on PATH and the existing Python/AAF test dependencies configured. Also ran both TypeScript checks, ESLint, the skill validator, local frame/audio extraction, app save/reopen checks, and a real Resolve import of the generated stereo timeline. Source-frame-rate mismatch and output overwrite attempts are rejected by the export regression test.
 
 No built-in editorial AI or provider service was added. No integration changes were merged or published to another branch. The broader concept's style learning, reference libraries, reordering and multi-track features remain future work.
+
+
+## Marker UI revision — 1.5.9-agent.2
+
+[Plan 3](Plan-3-Compact-Markers.md) replaces the initial dedicated lane with compact ruler markers, overlap counts and point/region conversion. It fixes the text lane at 42 px. Earlier lane screenshots/notes above describe the first preview, not the current UI.

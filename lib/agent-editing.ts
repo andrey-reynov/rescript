@@ -88,17 +88,17 @@ export function applyAgentBatch(data: ProjectData, revision: number, batch: Agen
       const index=markers.findIndex(m=>m.id===op.id), old=markers[index];
       if(!old||old.author!=='agent'||old.locked)throw new Error('Only unlocked agent notes can be revised.');
       if(typeof op.name!=='string'||typeof op.description!=='string'||!Number.isFinite(op.time)||op.time<0||op.time>data.duration)throw new Error('Invalid note.');
-      if(op.end!==undefined)range(op.time,op.end,data.duration);
-      markers[index]={...old,time:op.time,end:op.end,name:op.name,description:op.description,
+      if(op.end!==undefined&&op.end!==op.time)range(op.time,op.end,data.duration);
+      markers[index]={...old,time:op.time,end:op.end===op.time?undefined:op.end,name:op.name,description:op.description,
         history:[...(old.history??[]),{time:old.time,end:old.end,name:old.name,description:old.description}]};
     } else if (op.type === 'note') {
       const m = op.marker;
       if (!m || typeof m.id !== 'string' || !m.id || markers.some(x => x.id === m.id) ||
           typeof m.name !== 'string' || typeof m.description !== 'string' || !Number.isFinite(m.time) || m.time < 0 || m.time > data.duration)
         throw new Error('Invalid or duplicate marker.');
-      if (m.end !== undefined) range(m.time, m.end, data.duration);
+      if (m.end !== undefined && m.end !== m.time) range(m.time, m.end, data.duration);
       // External agents can annotate, but cannot grant themselves protections or human approval.
-      markers.push({id: m.id, time: m.time, ...(m.end === undefined ? {} : {end: m.end}), name: m.name, description: m.description, author: 'agent'});
+      markers.push({id: m.id, time: m.time, ...(m.end === undefined || m.end === m.time ? {} : {end: m.end}), name: m.name, description: m.description, author: 'agent'});
     } else throw new Error('Unsupported agent operation.');
   }
   const decisionMarkerId = `decision:${batch.decision.id}`;

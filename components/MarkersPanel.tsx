@@ -32,13 +32,14 @@ function MarkerRow({marker,number}:{marker:ProjectMarker;number:number}) {
     </div>
     <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-zinc-500">
       <span>{marker.author==='agent'?'Agent':'You'}{marker.locked?' · Locked for agents':''}</span>
-      {(['time',...(marker.end!==undefined?['end']:[])] as Array<'time'|'end'>).map(key=><label key={key} className="flex items-center gap-1">{key==='time'?'Start':'End'}
-        <input key={`${key}:${marker[key]}`} aria-label={key==='time'?'Marker start':'Marker end'} type="number" min={0} max={duration} step={.01} defaultValue={Number(marker[key]?.toFixed(3))} className="w-24 rounded border border-zinc-200 bg-transparent px-2 py-1 dark:border-zinc-700"
-          onBlur={e=>{if(Number(e.target.value)===Number(marker[key]?.toFixed(3)))return;useEditorStore.getState().updateMarker(marker.id,{[key]:Number(e.target.value)});e.target.value=String(useEditorStore.getState().markers.find(m=>m.id===marker.id)?.[key]??'');}}
+      {(['time','end'] as const).map(key=><label key={key} className="flex items-center gap-1">{key==='time'?'Start':'End'}
+        <input key={`${key}:${marker[key]}`} aria-label={key==='time'?'Marker start':'Marker end'} type="number" min={0} max={duration} step={.01} defaultValue={Number((marker[key]??marker.time).toFixed(3))} className="w-24 rounded border border-zinc-200 bg-transparent px-2 py-1 dark:border-zinc-700"
+          onBlur={e=>{if(Number(e.target.value)===Number((marker[key]??marker.time).toFixed(3)))return;useEditorStore.getState().updateMarker(marker.id,{[key]:key==='end'&&Number(e.target.value)===Number(marker.time.toFixed(3))?marker.time:key==='time'&&Number(e.target.value)===Number((marker.end??marker.time).toFixed(3))?(marker.end??marker.time):Number(e.target.value)});e.target.value=String(useEditorStore.getState().markers.find(m=>m.id===marker.id)?.[key]??useEditorStore.getState().markers.find(m=>m.id===marker.id)?.time??'');}}
           onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}}/>
       </label>)}
       {marker.end!==undefined&&<span>{formatTime(marker.end-marker.time)} duration</span>}
     </div>
+    <p className="mt-1 text-[11px] text-zinc-400">{marker.locked?'Unlock this region before collapsing it to a point.':'Equal start and end make a point marker; increase the end to make a region.'}</p>
     <textarea aria-label={f('Marker description')} value={description} placeholder={f('Description')} onChange={e=>setDescription(e.target.value)} onBlur={commit} rows={2} className="mt-2 w-full resize-y rounded border border-zinc-200 bg-transparent p-2 text-xs dark:border-zinc-700"/>
     {marker.decision&&<div className="mt-2 text-sm">
       <p>{marker.decision.summary}</p>

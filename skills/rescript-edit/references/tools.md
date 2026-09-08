@@ -60,3 +60,5 @@ Other operations:
 Maximum 1000 operations per batch. Group IDs and marker IDs must be new; word IDs must exist. A failed operation rejects the complete batch. Agents can revise only their own unlocked annotations. A decision marker stores each batch summary/details/evidence. Its feedback and annotation history persist in the project.
 
 Draft publication never overwrites an existing file and requires a filesystem supporting hard links. Revision 1 and a new project ID identify the independent output. Open the output in ReScript to register it in the project manager. No command updates the source project in place; close/save manual edits before inspection and choose the newest saved draft for continuation.
+
+Point and region markers share one object: equal start/end is normalized to a point. Human region locks must be explicitly removed before collapsing a protected span. The UI displays markers on the time ruler, with single-row overlap counts; zoom clusters do not change saved source intervals.

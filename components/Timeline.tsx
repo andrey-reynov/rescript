@@ -1,5 +1,5 @@
 "use client";
-import MarkerLane, {MARKER_LANE_HEIGHT} from './MarkerLane';
+import MarkerLane from './MarkerLane';
 import SilenceControls from './SilenceControls';
 import {playheadScroll,stickySnap,useTimelinePreferences,setTimelinePreferences} from '@/lib/timeline-tools';
 import {silenceDetections,detectionCuts,type DetectionRange} from '@/lib/silence-analysis';
@@ -53,7 +53,7 @@ import { useIsDark } from "@/hooks/useIsDark";
 import { useI18n, useForkI18n } from "./I18nProvider";
 
 const RULER_H = 18;
-const TEXT_TOP = RULER_H + MARKER_LANE_HEIGHT;
+const TEXT_TOP = RULER_H;
 
 /** Share of the waveform lane a full-scale (±1) signal fills, leaving a margin. */
 const WAVE_LANE_FILL = 0.9;
@@ -100,7 +100,6 @@ type DragKind =
   | {type:'range';start:number;startX:number;moved:boolean}
   | {type:'move-text';ids:number[];startX:number;pointerTime:number;start:number;end:number;applied:number;moved:boolean;ownEdges:number[]}
   | {type:"marquee";startX:number;startY:number;baseIds:number[]}
-  | {type:"lane-height";startY:number;height:number}
   | {type:"deletion";edge:"start"|"end";start:number;end:number;lo:number;hi:number}
   | { type: "word"; wordId: number; memberIds?:number[]; ownEdges?:number[]; edge: "start" | "end"; origStart: number; origEnd: number }
   /**
@@ -499,7 +498,6 @@ export default function Timeline() {
     (e: ReactPointerEvent) => {
       let t = timeFromClientX(e.clientX);
       const drag = dragRef.current;
-      if(drag?.type==='lane-height'){setTimelinePreferences({laneHeight:Math.max(28,Math.min(160,drag.height+drag.startY-e.clientY))});return;}
       if(drag?.type==='marquee'){
         const rect=e.currentTarget.getBoundingClientRect(),x=e.clientX-rect.left+e.currentTarget.scrollLeft,y=Math.max(TEXT_TOP,Math.min(TEXT_TOP+WORDBAR_H,e.clientY-rect.top));
         const box={left:Math.min(x,drag.startX),top:Math.min(y,drag.startY),width:Math.abs(x-drag.startX),height:Math.abs(y-drag.startY)};setMarquee(box);
@@ -721,6 +719,7 @@ export default function Timeline() {
         {id:'group',label:f('Group into phrase'),icon:<Merge size={13}/>,disabled:!ready||selectedWordIds.length<2,run:safeAction(()=>useEditorStore.getState().groupSelectedPhrase())},
         {id:'ungroup',label:f('Ungroup'),icon:<SquareSplitHorizontal size={13}/>,disabled:!ready,run:()=>useEditorStore.getState().ungroupSelectedPhrase()});
     }else{
+      if(timeSelection&&timeSelection.end>timeSelection.start)contextActions.push({id:'add-region-marker',label:'Add region marker',icon:<span>◆</span>,run:()=>{useEditorStore.getState().addMarker(timeSelection.start,timeSelection.end);setTimeSelection(null);}});
       if(timeSelection&&timeSelection.end-timeSelection.start>=.02)contextActions.push({id:'mark-range',label:f('Mark selected range for deletion'),icon:<Trash2 size={13}/>,disabled:!ready,run:()=>{useEditorStore.getState().cutRanges([timeSelection]);setTimeSelection(null);}});
       const cut=cuts.find(c=>context.time>=c.start&&context.time<c.end);
       if(cut)contextActions.push({id:'restore',label:f('Unmark for deletion'),icon:<RotateCcw size={13}/>,disabled:!ready,run:()=>useEditorStore.getState().restoreRanges([cut])});
@@ -736,8 +735,7 @@ export default function Timeline() {
   const showHandles = pps >= HANDLE_VIS_PPS;
 
   return (
-    <footer ref={timelineRef} aria-label={f("Timeline")} style={{height:208+WORDBAR_H-36+MARKER_LANE_HEIGHT}} className="relative flex h-48 shrink-0 flex-col border-t border-zinc-200 bg-white sm:h-52 dark:border-zinc-800 dark:bg-zinc-900">
-        <div role="separator" aria-label={f('Text lane height')} aria-orientation="horizontal" aria-valuemin={28} aria-valuemax={160} aria-valuenow={WORDBAR_H} tabIndex={0} data-tl-interactive className="absolute z-30 h-1 w-full cursor-row-resize bg-transparent hover:bg-indigo-400 focus:bg-indigo-400 dark:bg-transparent" style={{top:-2}} onKeyDown={e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();e.stopPropagation();setTimelinePreferences({laneHeight:Math.max(28,Math.min(160,WORDBAR_H+(e.key==='ArrowUp'?-4:4)))});}}} onPointerMove={onPointerMove} onPointerDown={e=>{if(e.button!==0)return;e.preventDefault();e.stopPropagation();dragRef.current={type:'lane-height',startY:e.clientY,height:WORDBAR_H};setDragging(true);e.currentTarget.setPointerCapture(e.pointerId);}}/>
+    <footer ref={timelineRef} aria-label={f("Timeline")} style={{height:208+WORDBAR_H-36}} className="relative flex h-48 shrink-0 flex-col border-t border-zinc-200 bg-white sm:h-52 dark:border-zinc-800 dark:bg-zinc-900">
       {/* Mobile wraps the transport onto its own row; from `sm` up it is
           absolutely centred so it stays put as the side groups change width. */}
       <div className="relative flex shrink-0 flex-wrap items-center gap-x-2 border-b border-zinc-100 px-2.5 sm:h-10 sm:flex-nowrap dark:border-zinc-800">

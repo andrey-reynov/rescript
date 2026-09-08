@@ -1,4 +1,5 @@
 "use client";
+import {updateMarkerBounds} from './compact-markers';
 import {selectedTextGaps} from './selection-cleanup';
 import {applyAlignment,type AlignmentSelection} from './correction-alignment';
 import {normalizeCaptions,type CaptionSettings} from './captions';
@@ -855,12 +856,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
   addMarker:(time,end)=>{const s=get();if(!Number.isFinite(time)||s.duration<=0)return;
     const start=Math.max(0,Math.min(s.duration,time));
-    if(end!==undefined&&(!Number.isFinite(end)||end<=start||end>s.duration))return;
-    const marker:ProjectMarker={id:crypto.randomUUID(),time:start,...(end===undefined?{}:{end}),name:'',description:'',author:'human'};
+    if(end!==undefined&&(!Number.isFinite(end)||end<start||end>s.duration))return;
+    const marker:ProjectMarker={id:crypto.randomUUID(),time:start,...(end===undefined||end===start?{}:{end}),name:'',description:'',author:'human'};
     pushEdit(get,set,{markers:[...s.markers,marker].sort((a,b)=>a.time-b.time)});set({selectedMarkerId:marker.id});},
-  updateMarker:(id,patch)=>{const s=get();const old=s.markers.find(m=>m.id===id);if(!old)return;const next={...old,...patch};
-    if(!Number.isFinite(next.time)||next.time<0||next.time>s.duration||
-      (next.end!==undefined&&(!Number.isFinite(next.end)||next.end<=next.time||next.end>s.duration)))return;
+  updateMarker:(id,patch)=>{const s=get();const old=s.markers.find(m=>m.id===id);if(!old)return;const next=updateMarkerBounds(old,patch,s.duration);if(!next)return;
     if(JSON.stringify(next)===JSON.stringify(old))return;
     pushEdit(get,set,{markers:s.markers.map(m=>m.id===id?next:m).sort((a,b)=>a.time-b.time)});},
   removeMarker:id=>{const s=get();if(s.markers.some(m=>m.id===id))pushEdit(get,set,{markers:s.markers.filter(m=>m.id!==id)});if(s.selectedMarkerId===id)set({selectedMarkerId:null});},

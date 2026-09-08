@@ -411,6 +411,7 @@ export default function TranscriptPanel() {
     if(e.key==='Enter'){e.preventDefault();e.stopPropagation();useEditorStore.getState().splitBeforeSelection();}
   };
   const [panel,setPanel]=useState('transcript');
+  useEffect(()=>{const show=()=>setPanel('markers');window.addEventListener('rescript:show-markers',show);return()=>window.removeEventListener('rescript:show-markers',show);},[]);
   const selectedMarkerId=useEditorStore(s=>s.selectedMarkerId);
   useEffect(()=>{if(selectedMarkerId)setPanel('markers');},[selectedMarkerId]);
   const captionStyleOpen=useEditorStore(s=>s.captionStyleOpen);

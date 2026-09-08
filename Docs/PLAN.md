@@ -1,3 +1,14 @@
+# Plan 3 — implemented: compact markers and fixed text height
+
+Status: **implemented in 1.5.9-agent.2**, on the integration branch only. Full behavior and acceptance criteria: [Plan-3-Compact-Markers.md](Plan-3-Compact-Markers.md).
+
+- [x] Move point/region markers into the seconds/minutes ruler and remove the dedicated marker lane.
+- [x] Keep right-click Add marker; add a region marker from a selected time range through its context menu.
+- [x] Keep overlaps in one row, use translucent spans, and show compact extent/count clusters when zoomed out without merging saved annotations.
+- [x] Use one marker object that converts between a point and a region when start/end coincide or separate; preserve metadata and define locked-region conversion behavior.
+- [x] Replace adjustable text-block height with a fixed, approximately 1.5× minimum height (proposed 42 px). Remove vertical resizing and ignore old height preferences.
+- Optional region colors are deferred; timing, media edits and exports remain independent of these UI changes.
+
 # Plan 1 — completed in 1.5.7
 
 Implemented behavior and validation: [Plan-1-Editing-Update.md](Plan-1-Editing-Update.md).
