@@ -295,3 +295,8 @@ Only then expand rules, style profiles, regional annotations, reference librarie
 - Which measured results justify proceeding beyond the first experiment.
 
 All of the above remains a **working concept**. It records a direction and possible mechanisms, not a promise of autonomous editorial quality or a finalized implementation plan.
+
+
+## Visual evidence implementation
+
+The first visual package is described in [Agent File Workflow](Agent-File-Workflow.md#visual-context-export--159-agent5). The broader editorial workflow remains a concept to refine through creator review. Sparse image access adds visual context; sound-event recognition and subtitle rewriting remain future work.

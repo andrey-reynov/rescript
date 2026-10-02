@@ -1,8 +1,8 @@
 "use client";
 import {useEffect,useRef,useState} from 'react';
-import {Download,Plus,Sparkles,Trash2,Check,X} from 'lucide-react';
+import {Plus,Sparkles,Trash2,Check,X} from 'lucide-react';
 import {useEditorStore} from '@/lib/store';
-import {flushProjectAutosave} from '@/lib/autosave';
+import AgentVisualExport from './AgentVisualExport';
 import type {AgentHint} from '@/lib/agent-handoff';
 import Button from './Button';
 import Dropdown from './Dropdown';
@@ -37,10 +37,8 @@ function HintRow({hint}:{hint:AgentHint}) {
 }
 export default function AgentPanel() {
   const f=useForkI18n(),instructions=useEditorStore(s=>s.agentInstructions),mode=useEditorStore(s=>s.aiMode),cuts=useEditorStore(s=>s.manualCuts),selected=useEditorStore(s=>s.selectedAgentId),notes=useEditorStore(s=>s.agentResponseNotes);
-  const [busy,setBusy]=useState(false),[message,setMessage]=useState('');
   const selectedRow=useRef<HTMLElement>(null);
   useEffect(()=>{selectedRow.current?.scrollIntoView({block:'nearest'});},[selected]);
-  const exportFile=async()=>{setBusy(true);setMessage('');try{await flushProjectAutosave();const id=useEditorStore.getState().projectId;if(!id||!window.rescriptDesktop)throw Error('Export requires a saved desktop project.');const file=await window.rescriptDesktop.projects.exportAI(id);if(file)setMessage(f('AI package saved. Give the file to your external agent and import its returned copy here.'));}catch(e){setMessage(e instanceof Error?e.message:String(e));}finally{setBusy(false);}};
   const proposals=[...new Map(cuts.filter(c=>c.agent).map(c=>[c.agent!.proposalId,c])).values()];
   return <div data-ai-panel className="min-h-0 flex-1 overflow-y-auto pt-12">
     <div className="space-y-3 border-b border-zinc-200 p-4 dark:border-zinc-700">
@@ -49,8 +47,7 @@ export default function AgentPanel() {
       <label className="block text-xs text-zinc-500">{f('General brief')}<textarea key={instructions.brief} defaultValue={instructions.brief} onBlur={e=>{const s=useEditorStore.getState();if(e.target.value!==s.agentInstructions.brief)s.setAgentInstructions({...s.agentInstructions,brief:e.target.value});}} rows={3} className="mt-1 w-full rounded border border-zinc-200 bg-transparent p-2 text-sm text-zinc-800 dark:border-zinc-700 dark:text-zinc-100"/></label>
       <Dropdown label={f('Editing scope')} value={instructions.scope} options={[{value:'annotated',label:f('Only regions with instructions')},{value:'whole',label:f('Entire project')}]} onChange={scope=>{const s=useEditorStore.getState();s.setAgentInstructions({...s.agentInstructions,scope:scope as 'annotated'|'whole'});}}/>
       <p className="text-xs text-zinc-500">{f('Protection wins over region comments; region comments win over the general brief. Unclear footage should be kept for review.')}</p>
-      <Button disabled={busy||typeof window==='undefined'||!window.rescriptDesktop} onClick={()=>void exportFile()}><Download size={14}/>{f(busy?'Preparing…':'Export AI package…')}</Button>
-      {message&&<p role="status" className="text-xs">{message}</p>}
+      <AgentVisualExport/>
     </div>
     <div className="flex flex-wrap items-center gap-2 p-4"><h3 className="mr-auto text-xs text-zinc-500">{f('My instructions')}</h3><Button onClick={()=>addAgentHint(useEditorStore.getState().currentTime,useEditorStore.getState().currentTime)}><Plus size={14}/>{f('Point')}</Button></div>
     {instructions.hints.map(h=><HintRow key={h.id} hint={h}/>)}

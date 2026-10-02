@@ -64,3 +64,82 @@ Manual scrolling suspends automatic playhead following, including during playbac
 Verification: renderer types and changed-file lint passed; focused annotation/timeline tests passed. Desktop pointer tests verified seek versus range gestures, selection movement/resizing, right-click invariance, selection retention across modes, direct playhead dragging, explicit creation with comment focus, persisted source ranges, AI comment seeking, and unchanged scroll position across playback ticks after a manual pan.
 
 Additional verification for this correction: Add marker consumed an AI-mode selection and saved its start/end; left-clicking that human region sought to its start, while right-click left playback time unchanged. The final packaged app reopened four saved AI instructions, allowed ruler scrubbing in AI mode without creating new instructions, and had no Full video button. Local installer rebuilt for 1.5.9-agent.4; no publication.
+
+
+## Visual context export — 1.5.9-agent.5
+
+Export to AI opens the Agent panel. Include visual context enables a folder package:
+`START_HERE.md`, `project.rescript-ai`, `media-index.json`, `frames/*.jpg` and
+`overviews/*.jpg`. The source recording is referenced, not copied. Text-only export
+remains available by clearing Include visual context. The folder can be archived
+manually for transport; there is no built-in cloud upload or AI service.
+
+Choose 1/2/5/10-second sampling, 720p (fits within 1280×720 without upscaling) or
+original resolution, and eligible footage or the entire recording. Eligible coverage
+excludes active deletion marks and protected regions; optionally include one context
+frame per minute of protected footage, excluding existing cuts. Whole-recording
+coverage changes image inclusion only, never editing permissions. Frames outside
+annotated editing scope can provide context but do not authorize cuts there.
+
+Estimate export size samples up to twelve actual JPEGs spread across the selected
+footage. Its displayed range is an estimate, not a disk-space guarantee; metadata and
+overview allowance are included. Export folder prompts for a parent directory and
+creates a uniquely named child. Overview sheets contain up to twelve labelled images,
+normally sampled every ten seconds; protected previews are labelled explicitly.
+All timestamps refer to the original source. Seeking samples the frame covering that
+timestamp, subject to the source frame rate (not a newly synthesized exact-time frame).
+
+Preparation runs in a dedicated hidden Electron renderer using the app's video
+decoder and JPEG canvas encoding, without downloading models or requiring external
+FFmpeg. Background throttling is disabled and an application-suspension blocker is
+held while processing. Actual operating-system suspend/hibernate cannot process
+frames; checkpoints permit continuation after restart. Unsupported video codecs or
+decode timeouts stop with a visible error; users can relink compatible source media.
+
+Cancel preparation retains finished files. Resume saved export uses its immutable
+export snapshot and settings. To include new project edits/settings, estimate again.
+Per-image receipts are saved under the app profile's visual-exports directory;
+resume verifies saved JPEG checksums and regenerates missing/corrupt assets. Existing
+agent proposals in the output project file are never overwritten on resume. Keep the
+output folder at its chosen location until completion. A preparation failure leaves
+`media-index.json.complete` false; the agent must not treat missing images as evidence.
+
+The agent reads brief/transcript first, reviews overview sheets for important passages
+and long speech gaps, and opens detailed images only as needed (initially around ±20
+seconds, expanding when necessary). Region comments are approximate context; locked
+ranges and explicit editing scope remain hard constraints. Overlapping comments are
+considered together. It distinguishes user descriptions, transcript and inspected
+images; unclear events remain for human review. It returns only the updated
+`project.rescript-ai`, changing proposals/responseNotes. Import AI project creates an
+independent draft through the existing snapshot/protection validator on the exporting
+computer. No JPEGs need to be returned.
+
+This remains a draft-editing concept and first implementation, not a replacement for
+Resolve or a guarantee of editorial quality. Future work: on-demand audio/video
+excerpts, environmental sound evidence and subtitle punctuation/text polish.
+
+
+### Verification of 1.5.9-agent.5
+
+- All 59 regression test files passed without skipped suites. Renderer and Electron
+  type checks passed. Full lint has zero errors and two pre-existing warnings.
+- Five dedicated visual-export tests cover cut/protection filtering, rejected cuts,
+  sparse protected previews, whole-source coverage, sample estimates, empty coverage,
+  source-time indexing for eight hours, interrupted checkpoints, same-process and
+  restart corruption recovery, unchanged agent response files, independent import and
+  protection enforcement. The eight-hour check is an indexing test, not an eight-hour
+  real-video export benchmark.
+- Real development and packaged Electron workers decoded the 42.4-second sample
+  recording into JPEGs and a labelled overview sheet. Its burned-in timecode matched
+  source-time labels (within source-frame precision). Default coverage produced 35
+  frames; whole-recording coverage every two seconds produced 22 frames.
+- Packaged `app://localhost/` export was paused, the process restarted, and resumed
+  while the main window was minimized. All twelve completed images retained their
+  original modification times; the remaining frames and overview completed.
+- Importing a synthetic response from the visual package created a new project with
+  a pending agent cut at 9–10 seconds, unchanged words and an unchanged original
+  project. Real user VODs were not edited. External editorial quality and physical
+  system-sleep behavior were not claimed as tested.
+- Provider-neutral package instructions and the updated rescript-edit skill were
+  reviewed; the skill validator passed. The installable x64/ARM64 Windows package was
+  built locally; runtime smoke checks ran on x64. No push, merge or publication.

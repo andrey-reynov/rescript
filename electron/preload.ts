@@ -12,6 +12,15 @@ contextBridge.exposeInMainWorld("rescriptDesktop", {
     ipcRenderer.on("project:flush-request", listener);
     return () => { ipcRenderer.removeListener("project:flush-request", listener); };
   },
+  visualExport:{
+    read:(id:string)=>ipcRenderer.invoke('visual-export:read',id),
+    estimate:(id:string,settings:unknown)=>ipcRenderer.invoke('visual-export:estimate',id,settings),
+    start:(id:string)=>ipcRenderer.invoke('visual-export:start',id),
+    pause:(id:string)=>ipcRenderer.invoke('visual-export:pause',id),
+    reveal:(id:string)=>ipcRenderer.invoke('visual-export:reveal',id),
+    onChanged:(callback:(id:string)=>void)=>{const listener=(_event:unknown,id:string)=>callback(id);ipcRenderer.on('visual-export:changed',listener);return()=>ipcRenderer.removeListener('visual-export:changed',listener);},
+  },
+  visualProcessing:{take:()=>ipcRenderer.invoke('visual-worker:take'),checkpoint:(id:string,jpeg:Uint8Array,width:number,height:number)=>ipcRenderer.invoke('visual-worker:checkpoint',id,jpeg,width,height),fail:(message:string)=>ipcRenderer.invoke('visual-worker:fail',message)},
   silence:{
     read:(id:string)=>ipcRenderer.invoke('silence:read',id),result:(id:string)=>ipcRenderer.invoke('silence:result',id),start:(id:string)=>ipcRenderer.invoke('silence:start',id),pause:(id:string)=>ipcRenderer.invoke('silence:pause',id),
     onChanged:(callback:(id:string)=>void)=>{const listener=(_event:unknown,id:string)=>callback(id);ipcRenderer.on('silence:changed',listener);return()=>ipcRenderer.removeListener('silence:changed',listener);},

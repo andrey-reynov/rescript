@@ -19,7 +19,10 @@ export type MenuCommand =
   | { type: "close-project" };
 
 /** Desktop bridge exposed by electron/preload.ts when running inside Electron. */
+import type {DesktopVisualExport,VisualProcessing} from './agent-visual-api';
 export interface RescriptDesktop {
+  visualExport:DesktopVisualExport;
+  visualProcessing:VisualProcessing;
   silence:DesktopSilence;
   silenceProcessing:SilenceProcessing;
   models:DesktopModels;

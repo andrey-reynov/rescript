@@ -89,3 +89,13 @@ Status: idea recorded on 2026-10-02; deferred, not part of the first file-based 
 - [ ] Treat these as reviewable text corrections, independent of media deletion marks. Preserve word/source timing associations, phrase groups and audio/video synchronization; punctuation changes must not create cuts or retime media. Keep original text recoverable.
 
 Related working concept: [Agent-assisted editing workflow](Agent-Editing-Workflow-Concept.md). Detailed behavior and acceptance criteria will be discussed in a future update.
+
+## Agent workflow — visual context
+
+- [x] Folder handoff with indexed source-time JPEGs, labelled overview sheets, and provider-neutral START_HERE instructions.
+- [x] Frame frequency/resolution/coverage, optional protected previews, sampled size estimate, progress and resumable preparation.
+- [x] Existing independent draft import and strict protection retained.
+- [ ] Later: audio/video excerpts and environmental sound evidence.
+- [ ] Later: subtitle punctuation and text polish, separately from media-cut proposals.
+
+See [Agent File Workflow](Agent-File-Workflow.md#visual-context-export--159-agent5) for behavior and limitations.

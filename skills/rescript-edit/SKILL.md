@@ -7,6 +7,22 @@ description: Inspect and rough-cut a saved ReScript video project using source-t
 
 Use ReScript's local tools to create a reviewable chronological draft. The creator uses their own assistant; no editorial model, provider account or chat service is embedded in ReScript.
 
+## Choose the supplied workflow
+
+For a `.rescript-ai` file or exported agent folder, use the file handoff below. Do not run CLI editing operations on its snapshot. For a native saved ReScript project and an explicit local-tool workflow, use the CLI workflow further below.
+
+## File handoff with optional visual context
+
+Read the package's `START_HERE.md`, `project.rescript-ai` instructions and creator brief. If present, read `media-index.json`: times refer to the original source, and `complete: false` means visual preparation was interrupted. Missing images never prove uneventful footage.
+
+Read the transcript first. Inspect overview sheets for important passages and long speech gaps, then detailed timestamped images when needed. Start around 20 seconds either side of uncertainty and expand as necessary. Load bounded subsets, not the full image directory. Sparse protected-region frames provide context without permitting edits. Stills cannot establish sound events or rule out action between sampled frames.
+
+Context-region boundaries are approximate descriptions, not exact event boundaries. Consider overlapping comments together. Respect hard protections and the package's explicit authorized editing scope even when context extends beyond it. Preserve uncertain material and record review notes. Distinguish creator statements, transcript evidence and images actually inspected.
+
+Edit only `proposals` and `responseNotes`; return the complete `project.rescript-ai`. Do not change its snapshot, hash, identifiers, existing edits, captions or word text. This handoff supports cuts only. Cite relevant word IDs and inspected frame filenames/times in proposal evidence. No unchanged images need to be returned. Import on the exporting computer creates an independent reviewable draft.
+
+## Native project CLI workflow
+
 Read [the tool reference](references/tools.md) before issuing commands. The skill supplies instructions, not access to the user's machine. Use an available local execution connection; if the assistant cannot access the project/tools, explain that limitation. Do not pretend that a cloud chat can read local files automatically.
 
 ## Editing workflow

@@ -33,6 +33,7 @@ import {
   setDesktopLocale,
 } from "./locale";
 
+import {installVisualExportService} from './agent-visual-service';
 let projectFiles: ProjectFiles;
 let modelStorage:ModelStorage;
 let silenceService:ReturnType<typeof installSilenceService>;
@@ -355,7 +356,7 @@ if (!gotLock) {
   app.quit();
 } else {
   app.on("second-instance", () => {
-    const win = BrowserWindow.getAllWindows().find(candidate => !/[\/]processing|[\/]analysis/.test(candidate.webContents.getURL())) ?? createWindow();
+    const win = BrowserWindow.getAllWindows().find(candidate => !/[\/]processing|[\/]analysis|[\/]agent-frames/.test(candidate.webContents.getURL())) ?? createWindow();
     if (win) {
       if (win.isMinimized()) win.restore();
       win.show();
@@ -412,6 +413,7 @@ if (!gotLock) {
     },()=>!!modelStorage?.busy||!!silenceService?.active());
     modelStorage=installModelIpc(event=>{const url=event.senderFrame?.url??'';return Boolean(BrowserWindow.fromWebContents(event.sender))&&(isDev?url.startsWith(DEV_SERVER_URL+'/'):url.startsWith('app://localhost/'));},()=>jobService.active()||!!silenceService?.active());
     silenceService=installSilenceService(projectFiles,isDev?DEV_SERVER_URL:null,join(__dirname,'preload.js'),event=>{const url=event.senderFrame?.url??'';return Boolean(BrowserWindow.fromWebContents(event.sender))&&(isDev?url.startsWith(DEV_SERVER_URL+'/'):url.startsWith('app://localhost/'));},()=>jobService.active()||modelStorage.busy);
+    installVisualExportService(projectFiles,isDev?DEV_SERVER_URL:null,join(__dirname,'preload.js'),event=>{const url=event.senderFrame?.url??'';return Boolean(BrowserWindow.fromWebContents(event.sender))&&(isDev?url.startsWith(DEV_SERVER_URL+'/'):url.startsWith('app://localhost/'));});
     setDesktopLocale(resolveDesktopLocale(app.getLocale()));
     registerAppProtocol();
     buildAppMenu(dispatchMenuCommand);
@@ -419,7 +421,7 @@ if (!gotLock) {
     // Local fork: updates are installed manually; never initialize an updater.
 
     app.on("activate", () => {
-      if (!BrowserWindow.getAllWindows().some(candidate => !/[\/]processing|[\/]analysis/.test(candidate.webContents.getURL()))) createWindow();
+      if (!BrowserWindow.getAllWindows().some(candidate => !/[\/]processing|[\/]analysis|[\/]agent-frames/.test(candidate.webContents.getURL()))) createWindow();
     });
   });
 
