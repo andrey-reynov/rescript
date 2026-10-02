@@ -11,6 +11,8 @@ export interface SourceReference {
 }
 
 export interface ProjectData {
+  agentInstructions?: import("../lib/agent-handoff").AgentInstructions;
+  agentResponseNotes?: string;
   silenceSettings?:import("../lib/silence-analysis").SilenceSettings;
   id: string;
   name: string;

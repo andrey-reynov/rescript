@@ -4,6 +4,10 @@ Status: **concept for discussion, not a final design, implementation specificati
 
 Recorded: 2026-09-07. This document captures the ideas discussed with the creator, including possible later extensions. Tool names, UI labels, defaults and architecture below are illustrative. Validate them against real recordings before committing to a design.
 
+## Current implementation direction (2026-10-02)
+
+The creator-approved first file workflow is described in [Agent-File-Workflow.md](Agent-File-Workflow.md). It uses a separate AI instruction layer, comment plus protection controls, explicit editing scope, and validated deletion proposals imported into an independent draft. This supersedes shared-marker and text-rewriting suggestions below for the first release. The broader document remains a concept, not a commitment to implement every extension.
+
 ## Purpose
 
 Let an external agent, such as ChatGPT, Codex, Claude or another compatible assistant, work with a structured ReScript project to produce an editable first draft. The creator supplies the recording, editorial direction and optional annotations; the agent performs much of the searching, selection, rough cutting and caption cleanup. The creator reviews the draft in ReScript and hands finishing to Resolve or another NLE.

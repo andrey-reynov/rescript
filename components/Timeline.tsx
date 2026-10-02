@@ -1,4 +1,6 @@
 "use client";
+import AgentTimeline from './AgentTimeline';
+import {addAgentHint} from './AgentPanel';
 import MarkerLane from './MarkerLane';
 import SilenceControls from './SilenceControls';
 import {playheadScroll,stickySnap,useTimelinePreferences,setTimelinePreferences} from '@/lib/timeline-tools';
@@ -122,6 +124,7 @@ export default function Timeline() {
   const preferences=useTimelinePreferences();const WORDBAR_H=preferences.laneHeight;
   const [context,setContext]=useState<{x:number;y:number;time:number;wordId?:number;detection?:DetectionRange}|null>(null);
   const [contextError,setContextError]=useState('');
+  const aiMode=useEditorStore(s=>s.aiMode);
   const [timeSelection,setTimeSelection]=useState<{start:number;end:number}|null>(null);
   const acoustic=useEditorStore(s=>s.acousticAnalysis),silenceSettings=useEditorStore(s=>s.silenceSettings);
   const detected=useMemo(()=>silenceDetections(acoustic,silenceSettings).ranges,[acoustic,silenceSettings]);
@@ -182,7 +185,7 @@ export default function Timeline() {
   const fitPps = duration > 0 && width > 0 ? width / duration : 50;
   const pps = fitPps * Math.min(zoom,MAX_ZOOM);
   const totalWidth = Math.max(width, duration * pps + Math.max(96,width/2));
-  const ready = status === "ready" && duration > 0;
+  const ready = status === "ready" && duration > 0 && !aiMode;
   // Clip delete is for a clip-body click (no word selection). Clicking a word
   // also selects its clip for trim handles — don't treat that as "delete clip".
   const deleteOk =
@@ -591,6 +594,7 @@ export default function Timeline() {
   // Ruler clicks place the playhead before any edit-selection handling.
   // Ruler seeking also leaves the current edit selection intact.
   const onSeekPointerDown = useCallback((e:ReactPointerEvent)=>{
+    if(useEditorStore.getState().aiMode||(e.target as HTMLElement).closest('[data-ai-proposal-badge]'))return;
     if(e.button!==0||(e.target as HTMLElement).closest('[data-project-marker]'))return;
     const top=e.currentTarget.getBoundingClientRect().top;
     const y=e.clientY-top;
@@ -703,6 +707,7 @@ export default function Timeline() {
     if(e.button!==0)return;e.preventDefault();e.stopPropagation();e.currentTarget.setPointerCapture(e.pointerId);useEditorStore.getState().beginGesture();const cut=cuts[index];dragRef.current={type:'deletion',edge,start:cut.start,end:cut.end,lo:cuts[index-1]?.end??0,hi:cuts[index+1]?.start??duration};setDragging(true);
   },[cuts,duration]);
   const openContext=(e:React.MouseEvent)=>{
+    if(useEditorStore.getState().aiMode){e.preventDefault();return;}
     e.preventDefault();e.stopPropagation();const wordEl=(e.target as HTMLElement).closest<HTMLElement>('[data-timeline-word]');
     const wordId=wordEl?Number(wordEl.dataset.timelineWord):undefined;const time=timeFromClientX(e.clientX);const store=useEditorStore.getState();
     if(wordId!==undefined){const members=(wordEl?.dataset.wordIds??String(wordId)).split(',').map(Number);if(!members.some(id=>store.selectedWordIds.includes(id)))store.selectWordRange(members);}else seekTo(time);
@@ -801,6 +806,8 @@ export default function Timeline() {
             {group:f('Text and phrases'),id:'ungroup',label:f('Ungroup'),icon:<SquareSplitHorizontal size={13}/>,disabled:!ready||!selectedWordIds.length,run:()=>useEditorStore.getState().ungroupSelectedPhrase()},
             {group:f('Playback and navigation'),id:'add-marker',label:f('Add marker'),icon:<span aria-hidden>◆</span>,disabled:!ready,run:()=>useEditorStore.getState().addMarker(useEditorStore.getState().currentTime)},
             {group:f('Playback and navigation'),id:'snapping',label:f('Snapping'),icon:<Magnet size={13}/>,checked:preferences.snapping,favoritable:false,run:()=>setTimelinePreferences({snapping:!preferences.snapping})},
+            {group:f('Agent'),id:'ai-mode',label:f('Instructions for agent'),icon:<span>✦</span>,checked:aiMode,favoritable:false,run:()=>{const s=useEditorStore.getState();s.setAiMode(!s.aiMode);}},
+            {group:f('Agent'),id:'ai-selection',label:f('Instruction for selected text'),icon:<span>✦</span>,disabled:!selectedWordIds.length,run:()=>{const s=useEditorStore.getState(),chosen=s.words.filter(w=>s.selectedWordIds.includes(w.id));if(chosen.length){s.setAiMode(true);addAgentHint(Math.min(...chosen.map(w=>w.start)),Math.max(...chosen.map(w=>w.end)));}}},
             {group:f('Playback and navigation'),id:'skip-deletions',label:f('Skip marked ranges'),icon:<Play size={13}/>,checked:skipDeletions,favoritable:false,run:()=>useEditorStore.getState().toggleSkipDeletions()},
             {group:f('Playback and navigation'),id:'follow-playhead',label:f('Center playhead'),icon:<Play size={13}/>,checked:preferences.followMode==='center',favoritable:false,title:f('Off: follow at the edge with padding'),run:()=>setTimelinePreferences({followMode:preferences.followMode==='center'?'edge':'center'})},
             {group:f('Analysis'),id:'silence',label:f('Silence detection (Experimental)'),icon:<AudioLines size={13}/>,run:openSilence},
@@ -839,6 +846,7 @@ export default function Timeline() {
 
             {silenceSettings.visible&&detected.filter(range=>range.end*pps>=scrollLeft&&range.start*pps<=scrollLeft+width).map(range=><button key={range.start+':'+range.kind} data-tl-interactive data-detection-start={range.start} type="button" aria-label={f(range.kind==='amplitude'?'Amplitude silence':range.kind==='noSpeech'?'No speech':'Overlap')+' '+range.start.toFixed(2)+'–'+range.end.toFixed(2)} title={f('Select a detected region. Right-click for actions.')} onPointerDown={event=>event.stopPropagation()} onClick={()=>{useEditorStore.setState({selectedClipIndex:null,selectedCutIndex:null,selectedWordIds:[]});}} onKeyDown={event=>{if(event.key==='Delete'||event.key==='Backspace'){event.preventDefault();event.stopPropagation();useEditorStore.getState().cutRanges(detectionCuts([range],silenceSettings,duration));}}} className="absolute z-[5] h-2 rounded-sm opacity-75 hover:opacity-100 focus:outline-2 focus:outline-offset-1 focus:outline-zinc-900 dark:focus:outline-white" style={{left:range.start*pps,width:Math.max(2,(range.end-range.start)*pps),top:TEXT_TOP+WORDBAR_H+1,backgroundColor:silenceSettings.colors[range.kind]}}/>)}
             {timeSelection&&<div data-time-selection className="pointer-events-none absolute z-20 border border-indigo-500 bg-indigo-400/20" style={{left:timeSelection.start*pps,width:(timeSelection.end-timeSelection.start)*pps,top:TEXT_TOP+WORDBAR_H,bottom:0}}/>}
+            <AgentTimeline pps={pps} duration={duration} targets={snapCandidates} snapping={preferences.snapping}/>
             <MarkerLane pps={pps} duration={duration} width={totalWidth} scrollLeft={scrollLeft} viewportWidth={width} targets={snapCandidates} snapping={preferences.snapping}/>
             {/* Split markers between touching clips — hover to reveal "join" */}
             {splits.map((b) => {

@@ -1,6 +1,8 @@
 import type { ProjectData, ProjectDocument, ProjectSummary } from "../electron/project-files";
 
 export interface DesktopProjects {
+  exportAI(id:string):Promise<string|null>;
+  importAI():Promise<string|null>;
   folder(): Promise<string>;
   chooseFolder(): Promise<string | null>;
   list(): Promise<ProjectSummary[]>;

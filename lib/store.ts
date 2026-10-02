@@ -1,4 +1,5 @@
 "use client";
+import {emptyAgentInstructions,validateAgentInstructions,reviewAgentCut,type AgentInstructions} from './agent-handoff';
 import {updateMarkerBounds} from './compact-markers';
 import {selectedTextGaps} from './selection-cleanup';
 import {applyAlignment,type AlignmentSelection} from './correction-alignment';
@@ -136,6 +137,13 @@ interface EditorState {
   speakers: SpeakerInfo[];
   manualCuts: ManualCut[];
   sceneBoundaries: SceneBoundary[];
+  agentInstructions: AgentInstructions;
+  agentResponseNotes: string;
+  aiMode: boolean;
+  selectedAgentId: string|null;
+  setAgentInstructions:(value:AgentInstructions)=>void;
+  setAiMode:(enabled:boolean)=>void;
+  reviewAgentProposal:(id:string,status:"accepted"|"rejected"|"pending")=>void;
   markers: ProjectMarker[];
   selectedMarkerId: string | null;
   addMarker:(time:number,end?:number)=>void;
@@ -319,10 +327,10 @@ function snapshotOf(s: {
   speakers: SpeakerInfo[];
   manualCuts: ManualCut[];
   sceneBoundaries: SceneBoundary[];
-  markers:ProjectMarker[];phrases:PhraseGroup[];clipNames:ClipName[];captionSettings:CaptionSettings;
+  agentInstructions:AgentInstructions;markers:ProjectMarker[];phrases:PhraseGroup[];clipNames:ClipName[];captionSettings:CaptionSettings;
 }): EditSnapshot {
   return {
-    captionSettings:s.captionSettings,markers:s.markers,phrases:s.phrases,clipNames:s.clipNames,
+    agentInstructions:s.agentInstructions,captionSettings:s.captionSettings,markers:s.markers,phrases:s.phrases,clipNames:s.clipNames,
     words: s.words,
     speakers: s.speakers,
     manualCuts: s.manualCuts,
@@ -332,7 +340,7 @@ function snapshotOf(s: {
 
 function snapshotsEqual(a: EditSnapshot, b: EditSnapshot): boolean {
   return (
-    a.captionSettings === b.captionSettings && a.markers === b.markers && a.phrases === b.phrases && a.clipNames === b.clipNames &&
+    a.agentInstructions === b.agentInstructions && a.captionSettings === b.captionSettings && a.markers === b.markers && a.phrases === b.phrases && a.clipNames === b.clipNames &&
     a.words === b.words &&
     a.speakers === b.speakers &&
     a.manualCuts === b.manualCuts &&
@@ -354,6 +362,7 @@ function pushEdit(
   next: Partial<
     Pick<
       EditorState,
+      | "agentInstructions"
       | "captionSettings"
       | "markers"
       | "phrases"
@@ -371,6 +380,7 @@ function pushEdit(
   >
 ) {
   const s = get();
+  if (s.aiMode && !next.agentInstructions) return;
   if (s.gestureActive) {
     // Coalesce into the snapshot already pushed by beginGesture.
     set({ future: [], ...next });
@@ -409,7 +419,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   speakers: [],
   manualCuts: [],
   sceneBoundaries: [],
-      selectedMarkerId:null,markers: [],phrases: [],clipNames: [],selectionAnchor:null,selectionAnchorIds:[],transcriptView:"clips",
+      agentInstructions:emptyAgentInstructions(),agentResponseNotes:"",aiMode:false,selectedAgentId:null,selectedMarkerId:null,markers: [],phrases: [],clipNames: [],selectionAnchor:null,selectionAnchorIds:[],transcriptView:"clips",
   showDeleted: true,
   skipDeletions: true,
   past: [],
@@ -462,7 +472,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       speakers,
       manualCuts: [],
       sceneBoundaries: [],
-      selectedMarkerId:null,markers: [],phrases: [],clipNames: [],selectionAnchor:null,selectionAnchorIds:[],transcriptView:"clips",
+      agentInstructions:emptyAgentInstructions(),agentResponseNotes:"",aiMode:false,selectedAgentId:null,selectedMarkerId:null,markers: [],phrases: [],clipNames: [],selectionAnchor:null,selectionAnchorIds:[],transcriptView:"clips",
       past: [],
       future: [],
       selectedClipIndex: null,
@@ -516,7 +526,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       speakers,
       manualCuts,
       sceneBoundaries,
-      selectedMarkerId:null,markers:(record.markers??[]).filter(m=>Number.isFinite(m.time)&&m.time>=0&&m.time<=record.duration),phrases: record.phrases??[],clipNames:record.clipNames??[],selectionAnchor:null,selectionAnchorIds:[],transcriptView:record.transcriptView??"clips",
+      agentInstructions:record.agentInstructions??emptyAgentInstructions(),agentResponseNotes:record.agentResponseNotes??"",aiMode:false,selectedAgentId:null,selectedMarkerId:null,markers:(record.markers??[]).filter(m=>Number.isFinite(m.time)&&m.time>=0&&m.time<=record.duration),phrases: record.phrases??[],clipNames:record.clipNames??[],selectionAnchor:null,selectionAnchorIds:[],transcriptView:record.transcriptView??"clips",
       showDeleted: record.showDeleted,
       skipDeletions: record.skipDeletions ?? true,
       past: [],
@@ -851,6 +861,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setTranscriptView:transcriptView=>{set({transcriptView});bumpAutosave();},
   selectWordSpan:(anchor,target)=>{const s=get();set({selectionAnchor:anchor,selectionAnchorIds:[anchor],selectedWordIds:selectedRange(s.words,anchor,[target]),selectedClipIndex:null,selectedCutIndex:null});},
   selectWordRange:(ids,extend=false)=>{const s=get();const anchor=extend?s.selectionAnchor??ids[0]:ids[0];const anchorIds=extend&&s.selectionAnchor!==null?(s.selectionAnchorIds.includes(anchor)?s.selectionAnchorIds:[anchor]):ids;set({selectionAnchor:anchor??null,selectionAnchorIds:anchorIds,selectedWordIds:extend?selectedRange(s.words,anchor,[...anchorIds,...ids]):ids,selectedClipIndex:null,selectedCutIndex:null});},
+  setAgentInstructions:value=>{const s=get();validateAgentInstructions(value,s.duration);pushEdit(get,set,{agentInstructions:value});},
+  setAiMode:enabled=>{set({aiMode:enabled,selectedWordIds:[],selectedCutIndex:null,selectedClipIndex:null,selectedMarkerId:null});if(enabled&&typeof window!=="undefined")window.dispatchEvent(new Event("rescript:show-ai"));},
+  reviewAgentProposal:(id,status)=>{const s=get();pushEdit(get,set,{agentInstructions:s.agentInstructions,manualCuts:reviewAgentCut(s.manualCuts,id,status)});},
   closeSelectedTextGaps:()=>{const s=get();const blocks=transcriptBlocks(s.words,getCutRanges(s.words,s.duration,s.manualCuts),s.sceneBoundaries,s.duration);const gaps=selectedTextGaps(s.words,s.selectedWordIds,blocks),targets=new Map(gaps.map(g=>[g.leftId,g.end]));
     if(targets.size)pushEdit(get,set,{words:s.words.map(w=>targets.has(w.id)?{...w,end:targets.get(w.id)!,correction:w.correction?{...w.correction,timing:'approximate' as const}:{sourceWordIds:[w.id],sourceStart:w.start,sourceEnd:w.end,originalText:w.text,timing:'approximate' as const}}:w)});
   },
@@ -985,19 +998,19 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   undo: () => {
-    const { past, future, words, speakers, manualCuts, sceneBoundaries,markers,phrases,clipNames,captionSettings } =
+    const { past, future, words, speakers, manualCuts, sceneBoundaries,markers,phrases,clipNames,captionSettings,agentInstructions } =
       get();
     if (past.length === 0) return;
     const prev = past[past.length - 1];
     set({
-      captionSettings:normalizeCaptions(prev.captionSettings),markers:prev.markers??[],phrases:prev.phrases??[],clipNames:prev.clipNames??[],selectionAnchor:null,selectionAnchorIds:[],
+      agentInstructions:prev.agentInstructions??emptyAgentInstructions(),captionSettings:normalizeCaptions(prev.captionSettings),markers:prev.markers??[],phrases:prev.phrases??[],clipNames:prev.clipNames??[],selectionAnchor:null,selectionAnchorIds:[],
       words: prev.words,
       speakers: prev.speakers,
       manualCuts: prev.manualCuts,
       sceneBoundaries: prev.sceneBoundaries,
       past: past.slice(0, -1),
       future: [
-        { words, speakers, manualCuts, sceneBoundaries,markers,phrases,clipNames,captionSettings },
+        { words, speakers, manualCuts, sceneBoundaries,markers,phrases,clipNames,captionSettings,agentInstructions },
         ...future,
       ],
       selectedClipIndex: null,
@@ -1008,18 +1021,18 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     bumpAutosave();
   },
   redo: () => {
-    const { past, future, words, speakers, manualCuts, sceneBoundaries,markers,phrases,clipNames,captionSettings } =
+    const { past, future, words, speakers, manualCuts, sceneBoundaries,markers,phrases,clipNames,captionSettings,agentInstructions } =
       get();
     if (future.length === 0) return;
     const next = future[0];
     set({
-      captionSettings:normalizeCaptions(next.captionSettings),markers:next.markers??[],phrases:next.phrases??[],clipNames:next.clipNames??[],selectionAnchor:null,selectionAnchorIds:[],
+      agentInstructions:next.agentInstructions??emptyAgentInstructions(),captionSettings:normalizeCaptions(next.captionSettings),markers:next.markers??[],phrases:next.phrases??[],clipNames:next.clipNames??[],selectionAnchor:null,selectionAnchorIds:[],
       words: next.words,
       speakers: next.speakers,
       manualCuts: next.manualCuts,
       sceneBoundaries: next.sceneBoundaries,
       future: future.slice(1),
-      past: pushHistory(past, { words, speakers, manualCuts, sceneBoundaries,markers,phrases,clipNames,captionSettings }),
+      past: pushHistory(past, { words, speakers, manualCuts, sceneBoundaries,markers,phrases,clipNames,captionSettings,agentInstructions }),
       selectedClipIndex: null,
       selectedCutIndex: null,
       selectedWordIds: [],
@@ -1085,7 +1098,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       speakers: [],
       manualCuts: [],
       sceneBoundaries: [],
-      selectedMarkerId:null,markers: [],phrases: [],clipNames: [],selectionAnchor:null,selectionAnchorIds:[],transcriptView:"clips",
+      agentInstructions:emptyAgentInstructions(),agentResponseNotes:"",aiMode:false,selectedAgentId:null,selectedMarkerId:null,markers: [],phrases: [],clipNames: [],selectionAnchor:null,selectionAnchorIds:[],transcriptView:"clips",
       past: [],
       future: [],
       selectedClipIndex: null,

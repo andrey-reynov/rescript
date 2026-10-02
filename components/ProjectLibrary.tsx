@@ -4,15 +4,17 @@ import {localizeRuntimeMessage} from "@/lib/i18n";
 import Button from './Button';
 import { useState } from 'react';
 import RevisionDialog from './RevisionDialog';
-import { FolderOpen, Film, Music, History } from 'lucide-react';
+import { FolderOpen, Film, Music, History, Sparkles } from 'lucide-react';
 import type { ProjectMeta } from '@/lib/projects';
 
 export default function ProjectLibrary({projects,busyId,onOpen}:{projects:ProjectMeta[];busyId:string|null;onOpen:(id:string)=>void}) {
   const f=useForkI18n(); const {t,locale}=useI18n();
+  const [importing,setImporting]=useState(false);
   const [error,setError]=useState<string|null>(null);
   const [recovery,setRecovery]=useState<{id:string;snapshots:string[]}|null>(null);
   return <section className="mt-6" aria-label={f("Project library")}>
     <div className="mb-4 flex items-center justify-between"><h1 className="text-xl font-semibold">{f("Your projects")}</h1><span className="text-xs text-zinc-500">{f('{count} saved · newest first',{count:projects.length})}</span></div>
+    {typeof window!=='undefined'&&window.rescriptDesktop&&<div className="mb-4"><Button disabled={importing||busyId!==null} onClick={()=>{setImporting(true);setError(null);void window.rescriptDesktop!.projects.importAI().then(id=>{if(id){window.dispatchEvent(new Event('rescript:projects-changed'));onOpen(id);}}).catch(e=>setError(String(e))).finally(()=>setImporting(false));}}><Sparkles size={14}/>{f(importing?'Importing…':'Import AI project…')}</Button></div>}
     {error&&<p role="alert" className="mb-3 text-sm text-red-600">{f(localizeRuntimeMessage(error,t))}</p>}
     <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
       {projects.map(project=><article key={project.id} className="overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-zinc-700 dark:bg-zinc-900">

@@ -29,6 +29,8 @@ export interface TimeRange {
  * Used for blade/trim edits after splitting clips.
  */
 export interface ManualCut {
+  /** Agent provenance stays separate from human marks, even when ranges overlap. */
+  agent?: {proposalId: string; reason: string; details: string; evidence: string[]; status: "pending" | "accepted" | "rejected"};
   id: number;
   start: number;
   end: number;
@@ -65,6 +67,7 @@ export interface ProjectMarker {
 
 /** Snapshot of all edit state for undo/redo. */
 export interface EditSnapshot {
+  agentInstructions?: import("./agent-handoff").AgentInstructions;
   captionSettings?: import("./captions").CaptionSettings;
   markers?: ProjectMarker[];
   phrases?: import("./transcript-schema").PhraseGroup[];

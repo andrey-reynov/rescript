@@ -1,3 +1,4 @@
+import {exportAgentPackage,importAgentPackage} from "./agent-handoff-files";
 import { desktopLiteral } from './locale';
 import { app, dialog, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
 import path from "node:path";
@@ -16,6 +17,20 @@ export function installProjectIpc(getWindow: (event: IpcMainInvokeEvent) => Brow
     if (!input || typeof input.id !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/.test(input.id) || typeof input.name !== 'string' || !input.name.trim() || !Array.isArray(input.words) || !['video','audio'].includes(input.mediaKind) || !Number.isFinite(input.duration)) throw new Error('Invalid project data.');
     return input;
   };
+  const handoffCache=path.join(app.getPath("userData"),"agent-exports");
+  handle('export-ai',async(event,id:string)=>{
+    const doc=await projects.read(id);
+    if(doc.data.transcriptionComplete!==true)throw Error('Finish transcription before exporting to AI.');
+    const result=await dialog.showSaveDialog(getWindow(event)!,{title:desktopLiteral('Export to AI…'),defaultPath:doc.data.name.replace(/[<>:"/\\|?*]/g,'_')+'.rescript-ai',filters:[{name:'ReScript AI project',extensions:['rescript-ai']}]});
+    if(result.canceled||!result.filePath)return null;
+    await exportAgentPackage(doc,handoffCache,result.filePath);return result.filePath;
+  });
+  handle('import-ai',async event=>{
+    const result=await dialog.showOpenDialog(getWindow(event)!,{title:desktopLiteral('Import AI project…'),filters:[{name:'ReScript AI project',extensions:['rescript-ai']}],properties:['openFile']});
+    if(result.canceled)return null;
+    const doc=await importAgentPackage(result.filePaths[0],handoffCache);
+    return (await projects.create(doc.data,doc.media)).id;
+  });
   handle('folder',()=>projects.folder());
   handle('choose-folder',async event=>{
     const result=await dialog.showOpenDialog(getWindow(event)!,{title:desktopLiteral('Default project folder'),defaultPath:await projects.folder(),properties:['openDirectory','createDirectory']});

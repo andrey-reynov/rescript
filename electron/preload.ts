@@ -55,6 +55,8 @@ contextBridge.exposeInMainWorld("rescriptDesktop", {
     fail: (message:string) => ipcRenderer.invoke('processing:fail',message),
   },
   projects: {
+    exportAI:(id:string)=>ipcRenderer.invoke("project:export-ai",id),
+    importAI:()=>ipcRenderer.invoke("project:import-ai"),
     migrate: (data:unknown,source:unknown) => ipcRenderer.invoke("project:migrate",data,source),
     folder: () => ipcRenderer.invoke("project:folder"),
     chooseFolder: () => ipcRenderer.invoke("project:choose-folder"),

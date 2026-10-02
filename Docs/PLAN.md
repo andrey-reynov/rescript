@@ -1,3 +1,7 @@
+# Current update — external-agent file workflow
+
+Implementation and verification details: [Agent-File-Workflow.md](Agent-File-Workflow.md). Local build only; no publication. First handoff accepts reversible media deletion proposals, not transcript rewriting.
+
 # Plan 3 — implemented: compact markers and fixed text height
 
 Status: **implemented in 1.5.9-agent.2**, on the integration branch only. Full behavior and acceptance criteria: [Plan-3-Compact-Markers.md](Plan-3-Compact-Markers.md).
@@ -75,3 +79,13 @@ See [Subtitle-Styling-and-Resolve.md](Subtitle-Styling-and-Resolve.md) for the f
 ## External agent integration preview — separate branch
 
 Implemented on `feature/agent-integration` only. See [implementation and verification](Agent-Integration-Implementation.md) for the shared marker lane, protected regions, feedback, external CLI, independent drafts and provider-neutral skill. This is the first working integration of the [concept](Agent-Editing-Workflow-Concept.md); its later style-learning and reordering ideas are not part of this build.
+
+## Future roadmap — agent-assisted subtitle punctuation and text polish
+
+Status: idea recorded on 2026-10-02; deferred, not part of the first file-based agent editing workflow and not authorization to implement now.
+
+- [ ] First workflow scope: the external agent proposes reversible media deletion marks for words, utterances or time ranges. It does not rewrite the transcript or physically erase words/source media; the original text and source timings remain available for review and restoration. This scope restriction does not remove existing manual text-editing capabilities.
+- [ ] Later, allow the agent to improve subtitle punctuation, capitalization and sentence formatting so captions read naturally and are polished in the source language. Preserve the speaker's intended meaning; broader literary rewriting needs a separately agreed scope.
+- [ ] Treat these as reviewable text corrections, independent of media deletion marks. Preserve word/source timing associations, phrase groups and audio/video synchronization; punctuation changes must not create cuts or retime media. Keep original text recoverable.
+
+Related working concept: [Agent-assisted editing workflow](Agent-Editing-Workflow-Concept.md). Detailed behavior and acceptance criteria will be discussed in a future update.

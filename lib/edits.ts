@@ -71,8 +71,15 @@ export function getCutRanges(
   manualCuts: Array<TimeRange | ManualCut> = []
 ): TimeRange[] {
   const fromWords = getWordCutRanges(words, duration);
-  const fromManual = manualCuts.map((c) => ({ start: c.start, end: c.end }));
-  return mergeCutRanges([...fromWords, ...fromManual], duration);
+  const human = manualCuts.filter(c => !("agent" in c) || !c.agent);
+  const agent = manualCuts.filter(c => "agent" in c && c.agent && c.agent.status !== "rejected");
+  const existing = mergeCutRanges([...fromWords,...human],duration);
+  // Agent boundaries are exact: the normal 350 ms merge tolerance must never
+  // silently cut a protected gap between otherwise valid proposals.
+  const sorted=[...existing,...agent].map(c=>({start:Math.max(0,c.start),end:Math.min(duration,c.end)})).filter(c=>c.end>c.start).sort((a,b)=>a.start-b.start);
+  const result:TimeRange[]=[];
+  for(const cut of sorted){const last=result.at(-1);if(last&&cut.start<=last.end)last.end=Math.max(last.end,cut.end);else result.push({...cut});}
+  return result;
 }
 
 /** Invert cut ranges into the ranges of the original media that remain. */
@@ -374,14 +381,17 @@ export function shrinkManualCuts(
   const out: ManualCut[] = [];
   let id = nextId;
   for (const c of manualCuts) {
-    if (c.end <= from || c.start >= to) {
+    if (c.agent?.status === "rejected" || c.end <= from || c.start >= to) {
       out.push(c);
       continue;
     }
-    if (c.start >= from && c.end <= to) continue;
+    if (c.start >= from && c.end <= to) {
+      if(c.agent) out.push({...c,agent:{...c.agent,status:"rejected"}});
+      continue;
+    }
     if (c.start < from && c.end > to) {
       out.push({ ...c, end: from });
-      out.push({ id: id++, start: to, end: c.end });
+      out.push({ ...c, id: id++, start: to, end: c.end });
       continue;
     }
     if (c.start < from) {
@@ -403,6 +413,8 @@ export function addManualCut(
   nextId: number
 ): { cuts: ManualCut[]; nextId: number } {
   if (end - start < 1e-4) return { cuts: manualCuts, nextId };
+  const agentCuts = manualCuts.filter(c => c.agent);
+  manualCuts = manualCuts.filter(c => !c.agent);
   const merged = mergeCutRanges(
     [...manualCuts.map((c) => ({ start: c.start, end: c.end })), { start, end }],
     Number.POSITIVE_INFINITY
@@ -416,7 +428,7 @@ export function addManualCut(
     if (existing) return { id: existing.id, start: r.start, end: r.end };
     return { id: id++, start: r.start, end: r.end };
   });
-  return { cuts, nextId: id };
+  return { cuts: [...cuts, ...agentCuts], nextId: id };
 }
 
 /**
