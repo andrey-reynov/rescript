@@ -871,7 +871,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const start=Math.max(0,Math.min(s.duration,time));
     if(end!==undefined&&(!Number.isFinite(end)||end<start||end>s.duration))return;
     const marker:ProjectMarker={id:crypto.randomUUID(),time:start,...(end===undefined||end===start?{}:{end}),name:'',description:'',author:'human'};
-    pushEdit(get,set,{markers:[...s.markers,marker].sort((a,b)=>a.time-b.time)});set({selectedMarkerId:marker.id});},
+    pushEdit(get,set,{agentInstructions:s.agentInstructions,markers:[...s.markers,marker].sort((a,b)=>a.time-b.time)});set({selectedMarkerId:marker.id});},
   updateMarker:(id,patch)=>{const s=get();const old=s.markers.find(m=>m.id===id);if(!old)return;const next=updateMarkerBounds(old,patch,s.duration);if(!next)return;
     if(JSON.stringify(next)===JSON.stringify(old))return;
     pushEdit(get,set,{markers:s.markers.map(m=>m.id===id?next:m).sort((a,b)=>a.time-b.time)});},

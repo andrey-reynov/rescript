@@ -16,6 +16,7 @@ export function addAgentHint(start:number,end:number) {
   const s=useEditorStore.getState(),id=crypto.randomUUID();
   s.setAgentInstructions({...s.agentInstructions,hints:[...s.agentInstructions.hints,{id,start,end,name:'',comment:'',protected:false}]});
   selectAgentItem(id);
+  requestAnimationFrame(()=>document.querySelector<HTMLTextAreaElement>(`[data-ai-hint-row="${id}"] textarea`)?.focus());
 }
 function HintRow({hint}:{hint:AgentHint}) {
   const f=useForkI18n(),selected=useEditorStore(s=>s.selectedAgentId===hint.id),ref=useRef<HTMLElement>(null);
@@ -44,14 +45,14 @@ export default function AgentPanel() {
   return <div data-ai-panel className="min-h-0 flex-1 overflow-y-auto pt-12">
     <div className="space-y-3 border-b border-zinc-200 p-4 dark:border-zinc-700">
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={mode} onChange={e=>useEditorStore.getState().setAiMode(e.target.checked)}/>{f('Instructions for agent')}</label>
-      <p className="text-xs text-zinc-500">{f('Draw instructions on the timeline. Existing cuts and human markers are read-only in this mode.')}</p>
+      <p className="text-xs text-zinc-500">{f('Select a timeline range, then choose Add instruction. Existing cuts and human markers are read-only in this mode.')}</p>
       <label className="block text-xs text-zinc-500">{f('General brief')}<textarea key={instructions.brief} defaultValue={instructions.brief} onBlur={e=>{const s=useEditorStore.getState();if(e.target.value!==s.agentInstructions.brief)s.setAgentInstructions({...s.agentInstructions,brief:e.target.value});}} rows={3} className="mt-1 w-full rounded border border-zinc-200 bg-transparent p-2 text-sm text-zinc-800 dark:border-zinc-700 dark:text-zinc-100"/></label>
       <Dropdown label={f('Editing scope')} value={instructions.scope} options={[{value:'annotated',label:f('Only regions with instructions')},{value:'whole',label:f('Entire project')}]} onChange={scope=>{const s=useEditorStore.getState();s.setAgentInstructions({...s.agentInstructions,scope:scope as 'annotated'|'whole'});}}/>
       <p className="text-xs text-zinc-500">{f('Protection wins over region comments; region comments win over the general brief. Unclear footage should be kept for review.')}</p>
       <Button disabled={busy||typeof window==='undefined'||!window.rescriptDesktop} onClick={()=>void exportFile()}><Download size={14}/>{f(busy?'Preparing…':'Export AI package…')}</Button>
       {message&&<p role="status" className="text-xs">{message}</p>}
     </div>
-    <div className="flex flex-wrap items-center gap-2 p-4"><h3 className="mr-auto text-xs text-zinc-500">{f('My instructions')}</h3><Button onClick={()=>addAgentHint(useEditorStore.getState().currentTime,useEditorStore.getState().currentTime)}><Plus size={14}/>{f('Point')}</Button><Button onClick={()=>addAgentHint(0,useEditorStore.getState().duration)}><Plus size={14}/>{f('Full video')}</Button></div>
+    <div className="flex flex-wrap items-center gap-2 p-4"><h3 className="mr-auto text-xs text-zinc-500">{f('My instructions')}</h3><Button onClick={()=>addAgentHint(useEditorStore.getState().currentTime,useEditorStore.getState().currentTime)}><Plus size={14}/>{f('Point')}</Button></div>
     {instructions.hints.map(h=><HintRow key={h.id} hint={h}/>)}
     <h3 className="p-4 text-xs text-zinc-500">{f('Agent proposals')}</h3>
     <p className="px-4 pb-3 text-xs text-zinc-500">{f('Pending and accepted proposals skip media during playback and export. Reject restores only the agent contribution.')}</p>

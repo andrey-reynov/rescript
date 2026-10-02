@@ -59,3 +59,7 @@ Follow [Phrase-Timing-and-Playhead.md](Phrase-Timing-and-Playhead.md) for curren
 ## Plan 1 revision (1.5.7)
 
 Follow [Plan-1-Editing-Update.md](Plan-1-Editing-Update.md) for the current gestures, zoom slider, grouped tools and scrollable menus. Use Mark for deletion / Unmark for deletion for reversible media exclusions and Remove from transcript for text-only removal. Clip meatballs are titled Clip options. Shared menus bound their height, reveal keyboard focus, and contain wheel scrolling; allow collision positioning on both axes. Favorite labels collapse to icons on narrower windows while keeping full accessible labels and tooltips.
+
+## Agent navigation correction (1.5.9-agent.4)
+
+Normal and agent modes share left-click seeking, ruler/playhead scrubbing, movable/resizable temporary range selection and horizontal navigation. Mode changes preserve temporary selection. Right-click opens context without seeking. Add marker and Add instruction explicitly turn the selection into an annotation; creating an instruction focuses its comment. Clicking an existing annotation seeks to its start, while dragging it does not. Manual scrolling suspends follow until Go to playhead. Keep the playhead and temporary selection at full contrast; do not place an input-blocking dimming layer over the timeline. Full Video was removed in favor of the general brief.

@@ -7,7 +7,7 @@ This implements the creator-approved first workflow. It supersedes the older sha
 ## Creator workflow
 
 1. Open a completed project. Choose **Instructions for agent** in timeline tools, or the **AI** panel beside Transcript, Markers and Caption style.
-2. Draw source-time instruction ranges; drag their headers to move them and their edge handles to resize. Empty clicks create point notes. The panel also offers Full video and precise start/end fields. Instructions for selected text use the selected words' full interval.
+2. Select a source-time range, then choose Add instruction from the context menu or timeline tools. Drag existing instruction headers to move them and edge handles to resize. Empty clicks seek, never create instructions. Without a selection, the command creates a point note at the context-click location or playhead. The panel offers precise start/end fields; the general brief covers the whole video without a Full video button.
 3. Add custom comments and optionally **Protect from changes**. Protection requires a nonzero region. Instructions are separate from human markers and deletion marks; annotation mode dims and blocks those timeline controls. Disabling the mode does not change edits.
 4. Set the general brief and scope: **Only regions with instructions** (default) or **Entire project**. In limited scope, only ranges with nonempty comments authorize cuts. Point notes provide context but do not authorize surrounding footage. Protection wins over comments; region comments override the general brief. Preserve uncertain/conflicting footage.
 5. Choose **Export to AI…** in the top project menu. The AI panel contains the export settings and **Export AI package…** action.
@@ -51,3 +51,16 @@ Instructions and review changes participate in Undo/Redo and autosave. AI mode a
 
 - Final packaged desktop smoke test passed (`app://localhost/`): Import AI project is present, imported draft reopens with three saved instructions and an accepted ✨ cut, export/import bridge is available, and review controls are unobscured. Proposal review Undo/Redo and reopen were also verified in the development build.
 - Local Windows installer: `dist/Rescript-Agent-Setup.exe` (x64 and ARM64), application package version `1.5.9-agent.3`. No publish, merge or push performed.
+
+
+## Navigation correction — 1.5.9-agent.4
+
+Normal and AI modes share timeline navigation. A short left click seeks. Dragging empty waveform selects; dragging inside an existing selection moves it without changing duration, and edge dragging resizes. A short click inside retains the selection while seeking. The selection remains bright and usable across mode switches. Dragging the time ruler or playhead handle seeks. Right click opens context without seeking.
+
+Add marker and Add instruction are explicit commands in both timeline context and toolbar menus. They consume the selected source range; no selection means a point at the context location or playhead. Creating an instruction opens the AI panel and focuses its comment. Human marker and AI hint clicks seek to their start; dragging annotations is not a click. AI mode retains protection against editing existing human markers/cuts.
+
+Manual scrolling suspends automatic playhead following, including during playback. Go to playhead reveals the current time and resumes following. The Full video shortcut was removed; existing full-video instructions are retained on load.
+
+Verification: renderer types and changed-file lint passed; focused annotation/timeline tests passed. Desktop pointer tests verified seek versus range gestures, selection movement/resizing, right-click invariance, selection retention across modes, direct playhead dragging, explicit creation with comment focus, persisted source ranges, AI comment seeking, and unchanged scroll position across playback ticks after a manual pan.
+
+Additional verification for this correction: Add marker consumed an AI-mode selection and saved its start/end; left-clicking that human region sought to its start, while right-click left playback time unchanged. The final packaged app reopened four saved AI instructions, allowed ruler scrubbing in AI mode without creating new instructions, and had no Full video button. Local installer rebuilt for 1.5.9-agent.4; no publication.

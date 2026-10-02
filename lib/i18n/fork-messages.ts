@@ -3,6 +3,10 @@ import {ru} from './messages/ru';
 import type {UiLocale} from './locales';
 /** Copy added by the fork. Other locales retain English until translated. */
 export const forkRussian={
+"Select a timeline range, then choose Add instruction. Existing cuts and human markers are read-only in this mode.":"Выделите диапазон и выберите «Добавить инструкцию». Ручные вырезания и маркеры в этом режиме защищены от изменений.",
+"Playhead":"Плейхед",
+"Go to playhead":"Перейти к плейхеду",
+"Add instruction":"Добавить инструкцию",
 "Invalid agent hint range. Protection requires a region.":"Некорректные границы. Для защиты нужна область, а не точка.",
 "AI package saved. Give the file to your external agent and import its returned copy here.":"Пакет сохранён. Передайте файл внешнему агенту и импортируйте возвращённую копию.",
 "Import an AI project from Project Manager to review proposals.":"Импортируйте AI-проект в менеджере проектов, чтобы проверить предложения.",
