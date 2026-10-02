@@ -3,6 +3,11 @@ import {ru} from './messages/ru';
 import type {UiLocale} from './locales';
 /** Copy added by the fork. Other locales retain English until translated. */
 export const forkRussian={
+"Background processing":"Фоновая обработка",
+"Stopping…":"Остановка…",
+"Stop processing":"Остановить обработку",
+"Stopping keeps completed batches. Reopen the project to resume.":"Готовые этапы сохранятся. Откройте проект, чтобы продолжить.",
+
 "Agent export":"Экспорт для агента",
 "Include visual context":"Добавить кадры видео",
 "Frame frequency":"Частота кадров",

@@ -1,11 +1,14 @@
 import type { ProjectDocument } from '../electron/project-files';
 import type { JobState, JobChunk, StoredPeaks } from '../electron/transcription-jobs';
 import type { Word } from '../lib/types';
+export interface ActiveProcessingJob {projectId:string;name:string;progress:{message:string;value:number|null}}
 export interface DesktopJobs {
+  active():Promise<ActiveProcessingJob|null>;
+  stopActive(id:string):Promise<void>;
   alignmentAudio(id:string,start:number,end:number):Promise<{audio:Float32Array;start:number;fingerprint:string}>;
   start(id:string,model:string,language:string,transcribe:boolean):Promise<JobState>;
   read(id:string):Promise<(JobState&{progress?:{message:string;value:number|null}})|null>;
-  pause(id:string):Promise<JobState>;
+  pause(id:string):Promise<JobState|null>;
   transcribeAll(id:string,model:string,language:string):Promise<JobState>;
   transcribeRange(id:string,start:number,end:number,model:string,language:string):Promise<JobState>;
   retryChunks(id:string,indices:number[]):Promise<JobState>;

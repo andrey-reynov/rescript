@@ -143,3 +143,11 @@ excerpts, environmental sound evidence and subtitle punctuation/text polish.
 - Provider-neutral package instructions and the updated rescript-edit skill were
   reviewed; the skill validator passed. The installable x64/ARM64 Windows package was
   built locally; runtime smoke checks ran on x64. No push, merge or publication.
+
+## Background processing recovery — 1.5.9-agent.6
+
+Project Manager shows the active audio/transcription job, its latest progress, and Stop processing. Stop releases the worker and preserves completed checkpoints; a stale Stop action cannot cancel a different project. Valid jobs still continue when returning to Project Manager.
+
+The worker checks that its project file still exists approximately once per second and before starting competing work. A missing project releases the worker without recreating the deleted project. Worker IPC failures, renderer crashes and failed worker-page loads release ownership before attempting to persist an error, so missing files or failed writes cannot leave a permanent processing lock. Error handling is scoped to the owning worker.
+
+Validation: all 60 regression test files passed; renderer/Electron type checks and changed-file lint passed. Dedicated lifecycle tests cover deletion, explicit Stop, failed status persistence, renderer crash, load failure and starting the next project. A packaged x64 UI check used an isolated worker held before decoding: the Project Manager Stop button paused it, moving the fixture project out of its path automatically cleared it, and another project started successfully. The local installer includes x64 and ARM64; the user's running app and project files were not modified. Missing library entries remain available for recovery. Shared media-cache reuse for AI imports is separate work.
