@@ -35,3 +35,10 @@ output finalization, encoder and caption failures, and temporary caption cleanup
 separate hook regression checks that background completion/running/error updates leave
 an active export's state intact. Actual caption pixels and final video playback are
 checked separately in the desktop integration test.
+
+Desktop integration check: a three-second edited sample exported successfully with
+Burn in captions enabled. The UI showed source-byte progress, engine/media preparation,
+caption-image progress, encoding progress and indeterminate finalization. The resulting
+MP4 was probed as H.264 1280×720 with AAC audio and 3.000-second duration; an extracted
+frame at 1.5 seconds visibly contained the burned-in test caption. This verifies the
+short-sample codec path, not long-VOD performance or memory capacity.
