@@ -11,7 +11,7 @@ test('transcript-only removal and correction preserve source media, timing and p
   const original=project(); const before=structuredClone(original);
   const result=applyAgentBatch(original,3,batch([{type:'hide-text',wordIds:[1]},{type:'correct',wordId:1,text:'эм'}]));
   assert.deepEqual(original,before); assert.deepEqual(result.manualCuts,original.manualCuts); assert.deepEqual(result.phrases,original.phrases);
-  assert.deepEqual(result.words[0],{...(original.words[0] as object),text:'эм',transcriptRemoved:true,correction:{sourceWordIds:[1],sourceStart:1,sourceEnd:2,originalText:'ээ',timing:'approximate'}});
+  assert.deepEqual(result.words[0],{...(original.words[0] as object),text:'эм',transcriptRemoved:true,agentCorrectionId:'d1',correction:{sourceWordIds:[1],sourceStart:1,sourceEnd:2,originalText:'ээ',timing:'approximate'}});
 });
 test('rejects stale revisions, malformed ranges and unknown words',()=>{
   assert.throws(()=>applyAgentBatch(project(),4,batch([{type:'mark',start:1,end:2}])),/revision/);

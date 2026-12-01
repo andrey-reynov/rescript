@@ -28,7 +28,7 @@ async function main() {
   if(command==='frame')return extractEvidence(file,'frame',Number(args[0]),Number(args[0]),args[1]);
   if(command==='audio')return extractEvidence(file,'audio',Number(args[0]),Number(args[1]),args[2]);
   if (command === 'inspect') return {id:doc.id, name:doc.data.name, revision:doc.revision, fingerprint,
-    duration:doc.data.duration, media:doc.media, wordCount:doc.data.words.length, markers:doc.data.markers ?? [],
+    duration:doc.data.duration, media:doc.media, wordCount:doc.data.words.length, markers:doc.data.markers ?? [],agentInstructions:doc.data.agentInstructions,decisionFeedback:doc.data.decisionFeedback??{},
     phrases:doc.data.phrases ?? [], manualCuts:doc.data.manualCuts ?? [], sceneBoundaries:doc.data.sceneBoundaries ?? []};
   if (command === 'transcript') {
     const start=Number(args[0]), end=Number(args[1]), query=args[2]?.toLocaleLowerCase();

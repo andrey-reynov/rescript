@@ -1,3 +1,4 @@
+import {validateAgentProjectMetadata} from '../lib/agent-metadata';
 import {promises as fs} from 'node:fs';
 import path from 'node:path';
 import {createHash, randomUUID} from 'node:crypto';
@@ -10,6 +11,7 @@ export async function readAgentProject(file: string) {
   if (doc.format !== 'rescript-project' || doc.version !== 1 || !doc.id || doc.data?.id !== doc.id ||
       !Array.isArray(doc.data.words) || !doc.media?.path || !Number.isInteger(doc.revision) ||
       !Number.isFinite(doc.data.duration) || doc.data.duration <= 0) throw new Error('Invalid ReScript project.');
+  validateAgentProjectMetadata(doc.data);
   return {doc, fingerprint: createHash('sha256').update(bytes).digest('hex')};
 }
 

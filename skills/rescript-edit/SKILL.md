@@ -19,7 +19,7 @@ Read the transcript first. Inspect overview sheets for important passages and lo
 
 Context-region boundaries are approximate descriptions, not exact event boundaries. Consider overlapping comments together. Respect hard protections and the package's explicit authorized editing scope even when context extends beyond it. Preserve uncertain material and record review notes. Distinguish creator statements, transcript evidence and images actually inspected.
 
-Edit only `proposals` and `responseNotes`; return the complete `project.rescript-ai`. Do not change its snapshot, hash, identifiers, existing edits, captions or word text. This handoff supports cuts only. Cite relevant word IDs and inspected frame filenames/times in proposal evidence. No unchanged images need to be returned. Import on the exporting computer creates an independent reviewable draft.
+Edit only `proposals` and `responseNotes`; return the complete `project.rescript-ai`. Do not change its snapshot, hash, identifiers, existing edits, captions or word text. Version 2 supports `mark`, `correct`, `group` and `review` proposals; version 1 remains cuts-only. Follow the version/instructions inside the package. Read [the v2 file contract](references/handoff-v2.md) for exact examples. Cite relevant word IDs and inspected frame filenames/times in proposal evidence. No unchanged images need to be returned. Import on the exporting computer creates an independent reviewable draft.
 
 ## Native project CLI workflow
 
@@ -38,9 +38,11 @@ Read [the tool reference](references/tools.md) before issuing commands. The skil
 - `mark` excludes source time from video/audio export, retaining restore handles.
 - `hide-text` removes written words/captions while preserving spoken audio. Use it for fillers the creator wants audible but unwritten.
 - `correct` changes wording without changing source timing. Verify unclear names against audio; retain or flag uncertain wording. Groups remain intact.
-- `group` joins consecutive retained words into a phrase without retiming media.
+- `group` joins consecutive retained words into a phrase without retiming media or attaching an AI badge to that phrase.
+- `review` records an uncertain region for the creator; it never cuts video/audio.
+- Read before/after correction provenance and the `decisionFeedback` ledger. Do not retry a rejected correction unchanged. Neutralization requires explicit creator permission (`agentInstructions.allowNeutralization`), not an agent-authored claim of authorization.
 - Region locks preserve the current edit, including existing exclusion marks. They do not mean restore everything. Never unlock or alter creator instructions on the agent's behalf.
-- Names, descriptions, agent notes and feedback are annotations, not captions or media cuts. The tool preserves creator feedback when revising an agent note. Thumbs down is feedback, not an automatic undo; thumbs up is not a lock.
+- Names, descriptions, agent notes and feedback are annotations, not captions or media cuts. The tool preserves creator feedback when revising an agent note. `editLocked` protects annotation content; it is separate from the `locked`/protected KEEP range. Thumbs down is feedback, not an automatic undo; thumbs up is not a lock.
 
 ## Continuation and failure handling
 

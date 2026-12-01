@@ -1,6 +1,6 @@
-import type {ManualCut, ProjectMarker, Word} from './types';
+import type {AgentTextChange, ManualCut, ProjectMarker, Word} from './types';
 import type {ProjectData} from '../electron/project-files';
-import {addManualCut, restoreRangesResult, getCutRanges} from './edits';
+import {restoreRangesResult, getCutRanges} from './edits';
 import {groupPhrase, transcriptBlocks} from './transcript-structure';
 import type {SceneBoundary} from './types';
 
@@ -12,7 +12,8 @@ export interface AgentDecision {
 }
 export type AgentOperation =
   | {type: 'mark' | 'restore'; start: number; end: number}
-  | {type: 'correct'; wordId: number; text: string}
+  | {type: 'correct'; wordId: number; text: string; before?:string; intent?:'spelling'|'punctuation'|'neutralization'}
+  | {type:'review';start:number;end:number}
   | {type: 'hide-text' | 'show-text'; wordIds: number[]}
   | {type: 'group'; id: string; wordIds: number[]}
   | {type: 'revise-note'; id: string; name: string; description: string; time: number; end?: number}
@@ -47,19 +48,19 @@ export function applyAgentBatch(data: ProjectData, revision: number, batch: Agen
   }
   const protect = (start: number, end: number) => {
     range(start, end, data.duration);
-    if (markers.some(m => m.locked && m.end !== undefined && start < m.end && end > m.time))
+    if (markers.some(m => m.locked && m.end !== undefined && start < m.end && end > m.time)||(next.agentInstructions?.hints??[]).some(h=>h.protected&&start<h.end&&end>h.start))
       throw new Error('This operation intersects a locked region.');
   };
   const decisions = markers.filter(m => m.author === 'agent').flatMap(m => m.decision ? [m.decision.id] : []);
   if (decisions.includes(batch.decision.id)) throw new Error('Decision already applied. Read its existing result before continuing.');
   const touched: Array<{start: number; end: number}> = [];
+  const changes:AgentTextChange[]=[];
   for (const op of batch.operations) {
     if (op.type === 'mark' || op.type === 'restore') {
       protect(op.start, op.end);
       touched.push(op);
       if (op.type === 'mark') {
-        const added = addManualCut(cuts, op.start, op.end, nextId);
-        cuts = added.cuts; nextId = added.nextId;
+        cuts=[...cuts,{id:nextId++,start:op.start,end:op.end,agent:{proposalId:batch.decision.id,reason:batch.decision.summary,details:batch.decision.details,evidence:batch.decision.evidence,status:'pending'}}];
       } else {
         const result = restoreRangesResult(words, cuts, [op], nextId);
         if (result) {
@@ -74,8 +75,14 @@ export function applyAgentBatch(data: ProjectData, revision: number, batch: Agen
       if (selected.length !== ids.length) throw new Error('Unknown word ID. Read the transcript again.');
       selected.forEach(w => { protect(w.start, w.end); touched.push(w); });
       if (op.type === 'correct' && (typeof op.text !== 'string' || !op.text.trim())) throw new Error('Correction cannot be empty. Use hide-text to remove written text.');
+      if(op.type==='correct'){
+        const word=selected[0];if(op.before!==undefined&&op.before!==word.text)throw Error('Caption text changed. Read the current project again.');
+        if(op.intent!==undefined&&!['spelling','punctuation','neutralization'].includes(op.intent))throw Error('Invalid correction intent.');
+        if(op.intent==='neutralization'&&!next.agentInstructions?.allowNeutralization)throw Error('Neutral wording requires explicit creator permission.');
+        changes.push({wordId:word.id,before:word.text,after:op.text.trim(),start:word.start,end:word.end,previousCorrection:structuredClone(word.correction),previousAgentCorrectionId:word.agentCorrectionId});
+      }
       words = words.map(w => !ids.includes(w.id) ? w : op.type === 'correct' ? {
-        ...w, text: op.text.trim(), correction: w.correction ?? {sourceWordIds: [w.id], sourceStart: w.start, sourceEnd: w.end, originalText: w.text, timing: 'approximate'},
+        ...w, text: op.text.trim(), agentCorrectionId:batch.decision.id, correction: w.correction ?? {sourceWordIds: [w.id], sourceStart: w.start, sourceEnd: w.end, originalText: w.text, timing: 'approximate'},
       } : {...w, transcriptRemoved: op.type === 'hide-text'});
     } else if (op.type === 'group') {
       if(!op.id || (next.phrases??[]).some(g=>g.id===op.id))throw new Error('Use a new phrase ID.');
@@ -84,9 +91,11 @@ export function applyAgentBatch(data: ProjectData, revision: number, batch: Agen
       words.filter(w=>affected.has(w.id)).forEach(w=>{protect(w.start,w.end);touched.push(w);});
       if(op.wordIds.some(id=>!words.some(w=>w.id===id)))throw new Error('Unknown word ID.');
       next.phrases=groupPhrase(words,next.phrases??[],op.wordIds,transcriptBlocks(words,getCutRanges(words,data.duration,cuts),(next.sceneBoundaries??[]) as SceneBoundary[],data.duration),op.id);
+    } else if(op.type==='review'){
+      range(op.start,op.end,data.duration);touched.push(op);
     } else if (op.type === 'revise-note') {
       const index=markers.findIndex(m=>m.id===op.id), old=markers[index];
-      if(!old||old.author!=='agent'||old.locked)throw new Error('Only unlocked agent notes can be revised.');
+      if(!old||old.author!=='agent'||old.locked||old.editLocked)throw new Error('Only unlocked agent notes can be revised.');
       if(typeof op.name!=='string'||typeof op.description!=='string'||!Number.isFinite(op.time)||op.time<0||op.time>data.duration)throw new Error('Invalid note.');
       if(op.end!==undefined&&op.end!==op.time)range(op.time,op.end,data.duration);
       markers[index]={...old,time:op.time,end:op.end===op.time?undefined:op.end,name:op.name,description:op.description,
@@ -105,6 +114,6 @@ export function applyAgentBatch(data: ProjectData, revision: number, batch: Agen
   if (markers.some(m => m.id === decisionMarkerId)) throw new Error('Decision marker ID already exists.');
   markers.push({id: decisionMarkerId, time: touched.length ? Math.min(...touched.map(r => r.start)) : 0,
     ...(touched.length ? {end: Math.max(...touched.map(r => r.end))} : {}),
-    name: batch.decision.summary, description: '', author: 'agent', decision: structuredClone(batch.decision)});
+    name: batch.decision.summary, description: '', author: 'agent', decision: {...structuredClone(batch.decision),kind:changes.length?'correct':batch.operations.some(op=>op.type==='mark')?'mark':batch.operations.every(op=>op.type==='group')?'group':batch.operations.some(op=>op.type==='review')?'review':undefined,status:'pending',...(batch.operations.every(op=>op.type==='group')?{phraseChange:{before:structuredClone(data.phrases??[]),after:structuredClone(next.phrases??[])}}:{}),...(changes.length?{changes,wordIds:changes.map(c=>c.wordId)}:{})}});
   return {...next, words, manualCuts: cuts, markers: markers.sort((a, b) => a.time - b.time)};
 }

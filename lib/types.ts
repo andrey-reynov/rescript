@@ -2,6 +2,8 @@
 export interface Word {
   /** Removed from written transcript only; source timing and media marks remain intact. */
   transcriptRemoved?: boolean;
+  /** Links a visible caption correction to its reviewable agent decision. */
+  agentCorrectionId?: string;
   correction?: import("./transcript-schema").CorrectionProvenance;
   /** Spoken language detected or requested for this speech region, when available. */
   language?: string;
@@ -59,10 +61,29 @@ export interface ProjectMarker {
   name: string;
   description: string;
   locked?: boolean;
+  /** Protect this annotation itself, not the underlying media interval. */
+  editLocked?: boolean;
   author?: 'human' | 'agent';
-  decision?: {id: string; summary: string; details: string; evidence: string[]};
+  decision?: AgentDecisionRecord;
   history?: Array<{time: number; end?: number; name: string; description: string}>;
-  feedback?: Array<{id: string; at: number; rating?: 'up' | 'down'; comment: string}>;
+  feedback?: DecisionFeedback[];
+}
+
+export interface DecisionFeedback {id:string; at:number; rating?:'up'|'down'; comment:string}
+export type DecisionFeedbackLedger = Record<string, DecisionFeedback[]>;
+export interface AgentTextChange {
+  wordId:number; before:string; after:string; start:number; end:number;
+  previousCorrection?: import('./transcript-schema').CorrectionProvenance;
+  previousAgentCorrectionId?: string;
+}
+export interface AgentDecisionRecord {
+  id:string; summary:string; details:string; evidence:string[];
+  kind?:'mark'|'correct'|'group'|'review';
+  status?:'pending'|'accepted'|'rejected';
+  changes?:AgentTextChange[];
+  wordIds?:number[];
+  intent?:'spelling'|'punctuation'|'neutralization';
+  phraseChange?:{before:import('./transcript-schema').PhraseGroup[];after:import('./transcript-schema').PhraseGroup[]};
 }
 
 /** Snapshot of all edit state for undo/redo. */

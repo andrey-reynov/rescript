@@ -1,3 +1,4 @@
+import {validateAgentProjectMetadata} from '../lib/agent-metadata';
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -13,6 +14,7 @@ export interface SourceReference {
 export interface ProjectData {
   agentInstructions?: import("../lib/agent-handoff").AgentInstructions;
   agentResponseNotes?: string;
+  decisionFeedback?: import("../lib/types").DecisionFeedbackLedger;
   silenceSettings?:import("../lib/silence-analysis").SilenceSettings;
   id: string;
   name: string;
@@ -109,6 +111,7 @@ function validate(value: unknown): ProjectDocument {
       typeof doc.data.name !== "string") {
     throw new Error("This project is damaged or uses an unsupported format. Try a recovery snapshot.");
   }
+  validateAgentProjectMetadata(doc.data);
   return doc;
 }
 

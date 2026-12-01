@@ -16,7 +16,7 @@ All paths are explicit. Quote paths containing spaces using the host shell's quo
 
 | Command | Arguments / result |
 | --- | --- |
-| `inspect` | `PROJECT` → identity, revision, SHA-256 fingerprint, markers/feedback, groups and existing cuts. |
+| `inspect` | `PROJECT` → identity, revision, SHA-256 fingerprint, markers, general instructions, decisionFeedback, groups and existing cuts. |
 | `transcript` | `PROJECT START END [SEARCH]` → timed word IDs and edit flags, up to 1000 words; narrow the range if truncated. |
 | `frame` | `PROJECT SECONDS OUTPUT.png` → one timestamped frame, max 1280 pixels wide. |
 | `audio` | `PROJECT START END OUTPUT.wav` → up to 60 seconds from source audio stream 0, mono 16 kHz evidence. This does not remix project media. |
@@ -50,14 +50,15 @@ Other operations:
 ```json
 [
   {"type": "restore", "start": 30, "end": 40},
-  {"type": "correct", "wordId": 21, "text": "corrected"},
+  {"type": "correct", "wordId": 21, "before": "original", "text": "Corrected.", "intent": "punctuation"},
   {"type": "show-text", "wordIds": [12]},
+  {"type": "review", "start": 50, "end": 56},
   {"type": "group", "id": "phrase-1", "wordIds": [21, 22]},
   {"type": "revise-note", "id": "review-ending", "time": 50, "end": 58, "name": "Ending reviewed", "description": "Updated after creator feedback."}
 ]
 ```
 
-Maximum 1000 operations per batch. Group IDs and marker IDs must be new; word IDs must exist. A failed operation rejects the complete batch. Agents can revise only their own unlocked annotations. A decision marker stores each batch summary/details/evidence. Its feedback and annotation history persist in the project.
+Maximum 1000 operations per batch. Group IDs and marker IDs must be new; word IDs must exist. A failed operation rejects the complete batch. Agents can revise only their own unlocked annotations. A decision marker stores each batch summary/details/evidence. Corrections also retain exact before/after words and source times; the creator can undo them only while their current text/timing still matches. Use one editorial decision per batch for clear review. Review regions never add cuts; group-only batches never attach word AI badges. Both legacy protected hints and KEEP markers block edits. Annotation edit locks block revising notes. Its feedback and annotation history persist in the project.
 
 Draft publication never overwrites an existing file and requires a filesystem supporting hard links. Revision 1 and a new project ID identify the independent output. Open the output in ReScript to register it in the project manager. No command updates the source project in place; close/save manual edits before inspection and choose the newest saved draft for continuation.
 

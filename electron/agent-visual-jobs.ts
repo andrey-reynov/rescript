@@ -9,7 +9,7 @@ import type {VisualExportStatus,VisualTask} from '../types/agent-visual-api';
 export const VISUAL_AGENT_GUIDE=`# ReScript editing package — visual context
 
 This is a first-draft editing workflow, not a final automatic edit.
-Read project.rescript-ai instructions and snapshot.data.agentInstructions first, then readableTranscript.
+Read project.rescript-ai instructions, snapshot.data.agentInstructions, all snapshot.data.markers and decisionFeedback first, then readableTranscript.
 Read media-index.json before opening images. If complete is false, preparation was interrupted: missing pictures are NOT evidence of empty or uneventful footage.
 All times are ORIGINAL source seconds, never the shortened export timeline. The source video is not included.
 
@@ -23,7 +23,7 @@ All times are ORIGINAL source seconds, never the shortened export timeline. The 
 
 ## Return
 Edit ONLY proposals and responseNotes in project.rescript-ai. Keep the snapshot, IDs and hashes unchanged. Return that single file; unchanged images need not be returned.
-First version controls cuts, not transcript rewriting, subtitle punctuation or sound recognition.
+Follow the package version: v1 supports cuts only; v2 additionally supports caption corrections, phrase groups and review regions. Exact proposal examples are in project.rescript-ai instructions. Review never cuts media; corrections preserve word IDs/times and require exact before text. Sound recognition is not supplied.
 Protected footage stays protected even when its images are exported. Sparse protected-region images provide context only. Existing active deletion marks must not be restored.
 ReScript validates the returned file on the exporting computer and creates an independent draft for the creator to review, then finish in an NLE such as Resolve.
 `;

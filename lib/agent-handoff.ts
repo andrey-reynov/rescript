@@ -8,10 +8,13 @@ export interface AgentHint {
   name: string;
   comment: string;
   protected: boolean;
+  editLocked?: boolean;
 }
 export interface AgentInstructions {
   brief: string;
   scope: 'annotated' | 'whole';
+  /** Explicit creator consent; external proposals cannot enable it. */
+  allowNeutralization?: boolean;
   hints: AgentHint[];
 }
 export const emptyAgentInstructions = (): AgentInstructions => ({brief:'',scope:'annotated',hints:[]});
@@ -27,14 +30,16 @@ export interface CutProposal {
 export function validateAgentInstructions(value: AgentInstructions, duration: number): void {
   if(!value || typeof value.brief!=='string' || !['annotated','whole'].includes(value.scope) || !Array.isArray(value.hints) || value.hints.length>10000)
     throw Error('Invalid agent instructions.');
+  if(value.allowNeutralization!==undefined&&typeof value.allowNeutralization!=='boolean')throw Error('Invalid neutralization permission.');
   const ids = new Set<string>();
   for(const hint of value.hints) {
     if(!hint || typeof hint.id!=='string' || !hint.id || ids.has(hint.id) || typeof hint.name!=='string' || typeof hint.comment!=='string' || typeof hint.protected!=='boolean') throw Error('Invalid or duplicate agent hint.');
+    if(hint.editLocked!==undefined&&typeof hint.editLocked!=='boolean')throw Error('Invalid annotation lock.');
     ids.add(hint.id);
     if(!Number.isFinite(hint.start)||!Number.isFinite(hint.end)||hint.start<0||hint.end<hint.start||hint.end>duration || (hint.protected && hint.start===hint.end)) throw Error('Invalid agent hint range. Protection requires a region.');
   }
 }
-function covered(start:number,end:number,hints:AgentHint[]) {
+export function covered(start:number,end:number,hints:AgentHint[]) {
   let cursor=start;
   for(const hint of [...hints].filter(h=>h.comment.trim() && !h.protected).sort((a,b)=>a.start-b.start)) {
     if(hint.end<=cursor)continue;
@@ -71,7 +76,7 @@ export function reviewAgentCut(cuts:ManualCut[],proposalId:string,status:'accept
 /** Derived reading aid only; JSON word IDs and source seconds remain authoritative. */
 export function readableAgentTranscript(data:ProjectData):string {
   const words=data.words as Word[];
-  const lines=[`# ${data.name}`, '', 'Source seconds. Preserve the original transcript; return deletion proposals only.', ''];
+  const lines=[`# ${data.name}`, '', 'Source seconds. Original word IDs and timings are authoritative; return validated proposals, never edit the snapshot.', ''];
   let block:Word[]=[];
   const flush=()=>{if(!block.length)return;lines.push(`[${block[0].start.toFixed(3)}–${Math.max(...block.map(w=>w.end)).toFixed(3)}] IDs ${block.map(w=>w.id).join(', ')}: ${block.map(w=>w.text).join(' ')}`);block=[];};
   const boundaries=[...((data.sceneBoundaries??[]) as Array<{time:number}>)].sort((a,b)=>a.time-b.time);let boundary=0;
