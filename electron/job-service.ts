@@ -69,7 +69,6 @@ export function installJobService(projects:ProjectFiles,devUrl:string|null,prelo
   const ui=(channel:string,fn:(event:IpcMainInvokeEvent,...args:never[])=>unknown)=>ipcMain.handle(`job:${channel}`,(event,...args)=>{if(!trusted(event))throw Error('Untrusted job request');return fn(event,...args as never[]);});
   const worker=(channel:string,fn:(id:string,...args:never[])=>unknown)=>ipcMain.handle(`processing:${channel}`,(event,...args)=>{if(!runner||event.sender!==runner.webContents||!activeId)throw Error('Inactive processing worker');const id=activeId,owner=runner;return Promise.resolve().then(()=>fn(id,...args as never[])).catch(async error=>{await failRunner(id,owner,String(error));throw error;});});
   ui('start',async(_event,id:string,model:string,language:string,transcribe:boolean)=>{
-    if(!transcribe){const previous=await jobs.read(id);if(previous?.status==='complete'){notify(id);return previous;}}
     await checkProject();
     if(modelsChanging())throw Error('Wait for model relocation or deletion to finish.');
     if(starting)throw Error('A processing job is starting. Try again.');

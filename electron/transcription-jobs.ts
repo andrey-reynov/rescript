@@ -4,6 +4,7 @@ import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { beginPreparation, commitPreparation, readPreparation } from './audio-preparation';
 import { atomicJson, ProjectFiles } from './project-files';
+import { PreparedMediaCache } from './prepared-media-cache';
 export interface JobWord { language?:string; id:number; text:string; start:number; end:number; speaker:number; deleted:boolean; }
 type Word = JobWord;
 
@@ -53,7 +54,8 @@ export function mergeChunkReplacement(existing:Word[],generated:Word[],chunks:nu
 
 export class TranscriptionJobs {
   private tail:Promise<unknown>=Promise.resolve();
-  constructor(readonly projects:ProjectFiles) {}
+  private readonly prepared:PreparedMediaCache;
+  constructor(readonly projects:ProjectFiles) {this.prepared=new PreparedMediaCache(projects);}
   private serial<T>(fn:()=>Promise<T>):Promise<T>{const p=this.tail.catch(()=>{}).then(fn);this.tail=p;return p;}
   private async manifest(id:string){return `${await this.projects.fileFor(id)}.job.json`;}
   private async cache(id:string){return `${await this.projects.fileFor(id)}.cache`;}
@@ -78,13 +80,11 @@ export class TranscriptionJobs {
     }
     const job:JobState=old&&(old.baseKey??old.key)===key?{...old,status:'running',message:'Resuming completed checkpoints'}:{projectId:id,key,model,language,transcribe,status:'preparing',message:'Preparing audio',completed:[],total:0,sampleCount:0,sourceFingerprint:doc.media.fingerprint,updatedAt:Date.now()};
     try{
-      const cache=await this.cache(id);
-      const info=JSON.parse(await fs.readFile(path.join(cache,'audio.json'),'utf8'));
-      const stat=await fs.stat(path.join(cache,'audio.f32'));
-      if(info.fingerprint!==doc.media.fingerprint||stat.size!==info.sampleCount*4)throw Error('Invalid audio cache');
-      job.sampleCount=info.sampleCount;job.total=transcribe?Math.ceil(info.sampleCount/(RATE*JOB_CHUNK_SECONDS)):0;
-      job.completed=await this.completed(job);job.status=job.completed.length===job.total?'complete':'running';
-    }catch{job.status='preparing';}
+      const prepared=await this.prepared.resolve(id,true);
+      if(!prepared)throw Error('Prepared media is missing');
+      job.sampleCount=prepared.sampleCount;job.total=transcribe?Math.ceil(prepared.sampleCount/(RATE*JOB_CHUNK_SECONDS)):0;
+      job.completed=await this.completed(job);job.status=job.completed.length===job.total?'complete':'running';job.message=job.status==='complete'?'Ready':'Transcribing in saved batches';
+    }catch{job.status='preparing';job.sampleCount=0;job.message='Preparing audio';}
     return this.write(job);
   });}
   fork(sourceId:string,destinationId:string):Promise<JobState|null>{return this.serial(async()=>{
@@ -140,15 +140,16 @@ export class TranscriptionJobs {
   }
   async alignmentAudio(id:string,start:number,end:number):Promise<{audio:Float32Array;start:number;fingerprint:string}>{
     if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||end<=start||end-start>60)throw Error('Select an alignment batch of at most 60 seconds.');
-    const doc=await this.projects.read(id),cache=await this.cache(id);
-    const info=JSON.parse(await fs.readFile(path.join(cache,'audio.json'),'utf8'));
+    const doc=await this.projects.read(id),prepared=await this.prepared.resolve(id);
+    if(!prepared)throw Error('Prepare source audio before alignment.');
+    const info={fingerprint:doc.media.fingerprint,sampleCount:prepared.sampleCount};
     const file=await this.audioFile(id),stat=await fs.stat(file);
     if(info.fingerprint!==doc.media.fingerprint||!Number.isSafeInteger(info.sampleCount)||stat.size!==info.sampleCount*4||end>info.sampleCount/RATE)throw Error('Prepare source audio before alignment.');
     const from=Math.floor(start*RATE),to=Math.ceil(end*RATE),buffer=Buffer.alloc((to-from)*4),handle=await fs.open(file,'r');
     try{const {bytesRead}=await handle.read(buffer,0,buffer.length,from*4);if(bytesRead!==buffer.length)throw Error('Prepared audio is incomplete.');}finally{await handle.close();}
     return {audio:new Float32Array(buffer.buffer.slice(buffer.byteOffset,buffer.byteOffset+buffer.byteLength)),start:from/RATE,fingerprint:doc.media.fingerprint};
   }
-  async audioFile(id:string){return path.join(await this.cache(id),'audio.f32');}
+  async audioFile(id:string){const prepared=await this.prepared.resolve(id);if(!prepared)throw Error('Prepared audio is unavailable. Reopen the project to prepare it again.');return path.join(prepared.directory,'audio.f32');}
   preparation(id:string){return this.serial(async()=>{const doc=await this.projects.read(id);const state=await beginPreparation(await this.cache(id),doc.media.fingerprint,doc.data.duration);return {index:state.index,sampleCount:state.sampleCount,finished:state.finished};});}
   prepareChunk(id:string,index:number,bytes:Uint8Array,finished:boolean){return this.serial(async()=>{const state=await commitPreparation(await this.cache(id),index,bytes,finished);const job=await this.read(id);if(job){job.sampleCount=state.sampleCount;await this.write(job);}return {index:state.index,sampleCount:state.sampleCount,finished:state.finished};});}
   completePreparedAudio(id:string):Promise<JobState>{return this.serial(async()=>{const state=await readPreparation(await this.cache(id));if(!state.finished)throw Error('Audio preparation is incomplete');return this.finishAudio(id,state);});}
@@ -166,14 +167,14 @@ export class TranscriptionJobs {
     const cache=await this.cache(id);const temp=path.join(cache,'audio.pending');
     if((await fs.stat(temp)).size!==peaks.sampleCount*4)throw Error('Incomplete audio extraction');
     const handle=await fs.open(temp,'r+');try{await handle.sync();}finally{await handle.close();}
-    await fs.rename(temp,await this.audioFile(id));
+    await fs.rename(temp,path.join(cache,'audio.f32'));
     await atomicJson(path.join(cache,'waveform.json'),peaks);
     await atomicJson(path.join(cache,'audio.json'),{fingerprint:job.sourceFingerprint,sampleCount:peaks.sampleCount});
     job.sampleCount=peaks.sampleCount;job.total=job.transcribe?Math.ceil(peaks.sampleCount/(RATE*JOB_CHUNK_SECONDS)):0;
     job.completed=await this.completed(job);job.status=job.completed.length===job.total?'complete':'running';
     job.message=job.status==='complete'?'Ready':'Transcribing in saved batches';return this.write(job);
   }
-  async waveform(id:string):Promise<StoredPeaks|null>{const cache=await this.cache(id);try{return JSON.parse(await fs.readFile(path.join(cache,'waveform.json'),'utf8'));}catch{try{return await readPreparation(cache);}catch{return null;}}}
+  async waveform(id:string):Promise<StoredPeaks|null>{const prepared=await this.prepared.resolve(id);if(prepared)return prepared.peaks;try{return await readPreparation(await this.cache(id));}catch{return null;}}
   async next(id:string):Promise<JobChunk|null>{
     const job=await this.read(id);if(!job||job.status!=='running')return null;
     const index=Array.from({length:job.total},(_,i)=>i).find(i=>!job.completed.includes(i));
