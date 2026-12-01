@@ -17,6 +17,7 @@ import { useIsDesktopLayout } from "@/hooks/useIsDesktopLayout";
 import { useDesktopJob } from "@/hooks/useDesktopJob";
 import { useTranscriber } from "@/hooks/useTranscriber";
 import { detectMediaKind, MEDIA_ACCEPT } from "@/lib/media";
+import TimelineVersions from './TimelineVersions';
 import ProjectControls from "./ProjectControls";
 import TopBar from "./TopBar";
 import DesktopAppBanner from "./DesktopAppBanner";
@@ -132,6 +133,12 @@ function EditorWorkspace() {
 export default function Editor() {
   const { t } = useI18n();
   const status = useEditorStore((s) => s.status);
+  const versionTransitioning=useEditorStore(s=>s.versionTransitioning);
+  useEffect(()=>{
+    if(!versionTransitioning)return;
+    const block=(event:KeyboardEvent)=>{event.preventDefault();event.stopImmediatePropagation();};
+    window.addEventListener('keydown',block,true);return()=>window.removeEventListener('keydown',block,true);
+  },[versionTransitioning]);
   const videoFile = useEditorStore((s) => s.videoFile);
   const skipTranscription = useEditorStore((s) => s.skipTranscription);
   const loadVideo = useEditorStore((s) => s.loadVideo);
@@ -396,6 +403,7 @@ export default function Editor() {
             >
               <Redo2 size={16} />
             </button>
+            <TimelineVersions />
             <ProjectControls mode="menu" />
             <SettingsMenu />
             <AgentReviewButton />
@@ -405,7 +413,7 @@ export default function Editor() {
           <Timeline />
         </>
       )}
-      {modeTransitioning && (
+      {(modeTransitioning || versionTransitioning) && (
         <div
           className="absolute inset-0 z-50 flex items-center justify-center bg-zinc-50 dark:bg-zinc-950"
           aria-busy="true"

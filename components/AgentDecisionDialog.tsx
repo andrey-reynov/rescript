@@ -52,6 +52,7 @@ function DecisionContent({decision}:{decision:DecisionView}){
 }
 export default function AgentDecisionDialog(){
   const f=useForkI18n(),[id,setId]=useState<string|null>(null),markers=useEditorStore(s=>s.markers),cuts=useEditorStore(s=>s.manualCuts),feedback=useEditorStore(s=>s.decisionFeedback);
+  useEffect(()=>{const close=()=>setId(null);window.addEventListener('rescript:version-changed',close);return()=>window.removeEventListener('rescript:version-changed',close);},[]);
   useEffect(()=>{const show=(event:Event)=>{const id=(event as CustomEvent<{id?:string}>).detail?.id;if(id)setId(id);};window.addEventListener('rescript:agent-decision',show);return()=>window.removeEventListener('rescript:agent-decision',show);},[]);
   if(!id)return null;
   const marker=markers.find(item=>item.decision?.id===id||item.id===id&&item.decision),cut=cuts.find(item=>item.agent?.proposalId===id);

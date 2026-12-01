@@ -177,6 +177,7 @@ export default function Timeline() {
   useEffect(()=>useEditorStore.subscribe((state,previous)=>{if(state.selectedWordIds!==previous.selectedWordIds&&state.selectedWordIds.length)setTimeSelection(null);}),[]);
   const MAX_ZOOM=Math.max(1,Math.min(65536,16000000/Math.max(width,1),duration*20000/Math.max(width,1)));
   const [marquee,setMarquee]=useState<{left:number;top:number;width:number;height:number}|null>(null);
+  useEffect(()=>{const clear=()=>{setContext(null);setContextError('');setTimeSelection(null);setMarquee(null);};window.addEventListener('rescript:version-changed',clear);return()=>window.removeEventListener('rescript:version-changed',clear);},[]);
   const [hoveredClipIndex, setHoveredClipIndex] = useState<number | null>(null);
   const [hoveredCutIndex, setHoveredCutIndex] = useState<number | null>(null);
   /** Id of the split marker under the pointer, if any. */

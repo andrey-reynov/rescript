@@ -21,7 +21,7 @@ export function scheduleProjectAutosave() {
 export function projectPayload() {
   const s = useEditorStore.getState();
   if (!s.videoFile || !s.mediaKind) throw new Error("Open a project first.");
-  return { id: s.projectId ?? undefined, name: s.projectName || s.videoFile.name,
+  return { activeVersionId:s.activeVersionId ?? undefined, id: s.projectId ?? undefined, name: s.projectName || s.videoFile.name,
     mediaKind: s.mediaKind, duration: s.duration, source: s.source,
     agentInstructions:s.agentInstructions,agentResponseNotes:s.agentResponseNotes,decisionFeedback:s.decisionFeedback,transcriptLanguage: s.transcriptLanguage, words: s.words, markers:s.markers,phrases:s.phrases,clipNames:s.clipNames,transcriptView:s.transcriptView,showDeleted:s.showDeleted, captionSettings:s.captionSettings,skipDeletions:s.skipDeletions,silenceSettings:s.silenceSettings,
     manualCuts:s.manualCuts, sceneBoundaries:s.sceneBoundaries, speakers:s.speakers,
@@ -33,19 +33,24 @@ export function projectPayload() {
 
 export function flushProjectAutosave(): Promise<void> {
   if(timer) {clearTimeout(timer);timer=null;}
+  const s=useEditorStore.getState();
+  if(!s.videoFile || !s.mediaKind || s.status==='idle') return queue;
+  const file=s.videoFile, versionId=s.activeVersionId, projectId=s.projectId;
+  const payload=projectPayload(), savingRevision=editRevision;
+  const isCurrent=()=>{const current=useEditorStore.getState();return current.videoFile===file&&(current.activeVersionId===versionId||projectId===null)&&(current.projectId===projectId||projectId===null);};
   queue=queue.catch(()=>{}).then(async()=>{
-    const s=useEditorStore.getState();
-    if(!s.videoFile || !s.mediaKind || s.status==='idle') return;
-    const file=s.videoFile;
-    const savingRevision=editRevision;
-    useEditorStore.setState({saveState:'saving',saveError:null});
+    if(isCurrent())useEditorStore.setState({saveState:'saving',saveError:null});
     try {
-      const id=await putProject(projectPayload());
-      if(useEditorStore.getState().videoFile === file) {
-        useEditorStore.setState({projectId:id,saveState:savingRevision===editRevision?'saved':'pending',lastSavedAt:Date.now(),saveError:null});
+      // Two queued first saves must not create two projects for the same open media.
+      const current=useEditorStore.getState();
+      if(!payload.id&&current.videoFile===file&&current.projectId){payload.id=current.projectId;payload.activeVersionId=current.activeVersionId??undefined;}
+      const id=await putProject(payload);
+      const createdVersion=!projectId&&window.rescriptDesktop? (await window.rescriptDesktop.projects.read(id)).activeVersionId:undefined;
+      if(isCurrent()) {
+        useEditorStore.setState({projectId:id,...(createdVersion?{activeVersionId:createdVersion}:{}),saveState:savingRevision===editRevision?'saved':'pending',lastSavedAt:Date.now(),saveError:null});
       }
     } catch(error) {
-      if(useEditorStore.getState().videoFile===file) useEditorStore.setState({saveState:'error',saveError:error instanceof Error?error.message:'Could not save the project.'});
+      if(isCurrent()) useEditorStore.setState({saveState:'error',saveError:error instanceof Error?error.message:'Could not save the project.'});
       throw error;
     }
   });

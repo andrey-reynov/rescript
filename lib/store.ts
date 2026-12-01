@@ -110,6 +110,8 @@ interface EditorState {
   pendingTranscript: PendingTranscript | null;
   /** IndexedDB project id when this session is persisted; null for a fresh upload mid-pipeline. */
   projectId: string | null;
+  activeVersionId: string | null;
+  versionTransitioning: boolean;
   projectName: string;
   transcriptImportId: string | null;
   transcriptionResultKey: string | null;
@@ -415,7 +417,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   source: "base",
   transcriptLanguage: DEFAULT_TRANSCRIPT_LANGUAGE,
   pendingTranscript: null,
-  projectId: null,
+  projectId: null, activeVersionId: null, versionTransitioning:false,
   jobState: null,
   transcriptImportId: null, transcriptionResultKey: null, transcriptionChunks: [], sourceAudio: null,
   projectName: '', projectThumbnail: null, saveState: 'saved', saveError: null, lastSavedAt: null,
@@ -465,7 +467,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       videoFile: file,
       mediaUrl: URL.createObjectURL(file),
       mediaKind: kind,
-      projectId: null,
+      projectId: null, activeVersionId: null, versionTransitioning:false,
       jobState: null,
       transcriptImportId: null, transcriptionResultKey: null,
       projectName: file.name.replace(/\.[^.]+$/, ''), projectThumbnail: null, saveState: 'pending', saveError: null, lastSavedAt: null,
@@ -525,7 +527,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       transcriptLanguage: isTranscriptLanguage(record.transcriptLanguage)
         ? record.transcriptLanguage
         : DEFAULT_TRANSCRIPT_LANGUAGE,
-      projectId: record.id,
+      projectId: record.id, activeVersionId: record.activeVersionId ?? "original",
       jobState: null,
       transcriptImportId: record.transcriptImportId ?? null, transcriptionResultKey: record.transcriptionResultKey ?? null, transcriptionChunks: record.transcriptionChunks ?? [], sourceAudio: record.sourceAudio ?? null,
       projectName: record.name, projectThumbnail: record.thumbnail ?? null, saveState: "saved", saveError:null, lastSavedAt:record.updatedAt,
@@ -1105,7 +1107,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       source: loadModelPreference(),
       transcriptLanguage: loadTranscriptLanguagePreference(),
       pendingTranscript: null,
-      projectId: null,
+      projectId: null, activeVersionId: null, versionTransitioning:false,
       projectName: '', projectThumbnail: null, jobState: null, transcriptImportId: null, transcriptionResultKey: null,
       saveState: 'saved', saveError: null, lastSavedAt: null,
       skipTranscription: false,
