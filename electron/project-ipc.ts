@@ -1,3 +1,4 @@
+import {TranscriptionJobs} from './transcription-jobs';
 import {ProjectVersionImports,type AgentImportOptions} from './project-version-imports';
 import {activeTimelineVersionId,getProjectVersions} from '../lib/project-versions';
 import {exportAgentPackage,importAgentPackage} from "./agent-handoff-files";
@@ -22,7 +23,18 @@ export function installProjectIpc(getWindow: (event: IpcMainInvokeEvent) => Brow
   const handoffCache=path.join(app.getPath("userData"),"agent-exports");
   const imports=new ProjectVersionImports(projects,handoffCache);
   handle('versions-list',async (_event,id:string)=>{const doc=await projects.read(id);return {activeVersionId:activeTimelineVersionId(doc),versions:getProjectVersions(doc).map(({data,...meta})=>{void data;return meta;})};});
-  handle('versions-create',(_event,id:string,name:string)=>projects.createVersion(id,name));
+  handle('versions-create',async(_event,id:string,name:string)=>{
+    const before=await projects.read(id),sourceVersionId=activeTimelineVersionId(before),jobs=new TranscriptionJobs(projects);
+    const job=await jobs.read(id,sourceVersionId);
+    if(job?.status==='running'||job?.status==='preparing')throw Error('Pause processing before creating a timeline version.');
+    const created=await projects.createVersion(id,name),destinationVersionId=activeTimelineVersionId(created);
+    try{await jobs.forkVersion(id,sourceVersionId,destinationVersionId);return created;}
+    catch(error){
+      await projects.selectVersion(id,sourceVersionId);
+      await projects.deleteVersion(id,destinationVersionId);
+      throw error;
+    }
+  });
   handle('versions-rename',(_event,id:string,versionId:string,name:string)=>projects.renameVersion(id,versionId,name));
   handle('versions-delete',(_event,id:string,versionId:string)=>projects.deleteVersion(id,versionId));
   handle('versions-select',(_event,id:string,versionId:string)=>projects.selectVersion(id,versionId));
