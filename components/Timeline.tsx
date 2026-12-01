@@ -1,4 +1,9 @@
 "use client";
+import TimelineWordLane from './TimelineWordLane';
+import type {TimelineWord} from '@/lib/timeline-word-rendering';
+import AgentTimeline from './AgentTimeline';
+import {addNote} from './notes-navigation';
+import MarkerLane from './MarkerLane';
 import SilenceControls from './SilenceControls';
 import {playheadScroll,stickySnap,useTimelinePreferences,setTimelinePreferences} from '@/lib/timeline-tools';
 import {silenceDetections,detectionCuts,type DetectionRange} from '@/lib/silence-analysis';
@@ -44,7 +49,6 @@ import {
   trimEdgeBounds,
 } from "@/lib/edits";
 import type { ClipSegment, Word } from "@/lib/types";
-import { isDisfluencyPlaceholder } from "@/lib/disfluencies";
 import { VAD_SAMPLE_RATE } from "@/lib/vad";
 import { peakBetween } from "@/lib/waveform";
 import { useCutRanges } from "@/hooks/useCutRanges";
@@ -52,6 +56,7 @@ import { useIsDark } from "@/hooks/useIsDark";
 import { useI18n, useForkI18n } from "./I18nProvider";
 
 const RULER_H = 18;
+const TEXT_TOP = RULER_H;
 
 /** Share of the waveform lane a full-scale (±1) signal fills, leaving a margin. */
 const WAVE_LANE_FILL = 0.9;
@@ -95,10 +100,10 @@ function roundRectPath(
 
 type DragKind =
   | { type: "seek" }
+  | {type:"selection";start:number;end:number;anchor:number;startX:number;edge?:"start"|"end";moved:boolean}
   | {type:'range';start:number;startX:number;moved:boolean}
   | {type:'move-text';ids:number[];startX:number;pointerTime:number;start:number;end:number;applied:number;moved:boolean;ownEdges:number[]}
   | {type:"marquee";startX:number;startY:number;baseIds:number[]}
-  | {type:"lane-height";startY:number;height:number}
   | {type:"deletion";edge:"start"|"end";start:number;end:number;lo:number;hi:number}
   | { type: "word"; wordId: number; memberIds?:number[]; ownEdges?:number[]; edge: "start" | "end"; origStart: number; origEnd: number }
   /**
@@ -112,7 +117,7 @@ function DeletionHandles({cuts,selected,duration,pps,onStart}:{cuts:Array<{start
  const {laneHeight:WORDBAR_H}=useTimelinePreferences();
  const f=useForkI18n();if(selected===null||!cuts[selected])return null;const index=selected,cut=cuts[index];
  return <>{(['start','end'] as const).map(edge=><div key={edge} role="slider" tabIndex={0} aria-label={f(edge==='start'?'Deletion start':'Deletion end')} aria-valuemin={edge==='start'?(cuts[index-1]?.end??0):cut.start+.02} aria-valuemax={edge==='end'?(cuts[index+1]?.start??duration):cut.end-.02} aria-valuenow={cut[edge]} data-tl-interactive
- className="tl-trim-handle absolute z-20 -translate-x-1/2 cursor-ew-resize focus-visible:outline-2 focus-visible:outline-red-500" style={{left:cut[edge]*pps,top:RULER_H+WORDBAR_H+4,bottom:4}}
+ className="tl-trim-handle absolute z-20 -translate-x-1/2 cursor-ew-resize focus-visible:outline-2 focus-visible:outline-red-500" style={{left:cut[edge]*pps,top:TEXT_TOP+WORDBAR_H+4,bottom:4}}
  onKeyDown={e=>{if(!['ArrowLeft','ArrowRight'].includes(e.key))return;e.preventDefault();e.stopPropagation();const delta=(e.key==='ArrowLeft'?-1:1)*(e.shiftKey?.1:.01);const lo=edge==='start'?(cuts[index-1]?.end??0):cut.start+.02,hi=edge==='end'?(cuts[index+1]?.start??duration):cut.end-.02;const next={...cut,[edge]:Math.max(lo,Math.min(hi,cut[edge]+delta))};useEditorStore.getState().resizeDeletion(cut,next);}}
  onPointerDown={e=>onStart(e,index,edge)}><div className="h-full w-1 rounded-full bg-red-500 shadow-[0_0_0_3px_rgba(239,68,68,0.2)] transition-all duration-150"/></div>)}</>;
 }
@@ -140,7 +145,6 @@ export default function Timeline() {
 
   const cuts = useCutRanges();
   const phrases=useEditorStore(s=>s.phrases);
-  const markers=useEditorStore(s=>s.markers);
   const skipDeletions=useEditorStore(s=>s.skipDeletions);
   const keeps = useMemo(() => getKeepRanges(cuts, duration), [cuts, duration]);
   const clips = useMemo(
@@ -168,11 +172,12 @@ export default function Timeline() {
   const [width, setWidth] = useState(0);
   const [height, setHeight] = useState(0);
   const [scrollLeft, setScrollLeft] = useState(0);
+  const followPaused=useRef(false),automaticScroll=useRef<number|null>(null);
   const [zoom, setZoom] = useState(1);
   useEffect(()=>useEditorStore.subscribe((state,previous)=>{if(state.selectedWordIds!==previous.selectedWordIds&&state.selectedWordIds.length)setTimeSelection(null);}),[]);
   const MAX_ZOOM=Math.max(1,Math.min(65536,16000000/Math.max(width,1),duration*20000/Math.max(width,1)));
   const [marquee,setMarquee]=useState<{left:number;top:number;width:number;height:number}|null>(null);
-  const [hoveredWordId, setHoveredWordId] = useState<number | null>(null);
+  useEffect(()=>{const clear=()=>{setContext(null);setContextError('');setTimeSelection(null);setMarquee(null);};window.addEventListener('rescript:version-changed',clear);return()=>window.removeEventListener('rescript:version-changed',clear);},[]);
   const [hoveredClipIndex, setHoveredClipIndex] = useState<number | null>(null);
   const [hoveredCutIndex, setHoveredCutIndex] = useState<number | null>(null);
   /** Id of the split marker under the pointer, if any. */
@@ -235,7 +240,7 @@ export default function Timeline() {
     const bitmap=document.createElement('canvas');const dpr=window.devicePixelRatio||1;
     bitmap.width=Math.round(width*dpr);bitmap.height=Math.round(height*dpr);
     const ctx=bitmap.getContext('2d');if(!ctx)return null;ctx.scale(dpr,dpr);
-    const trackTop=RULER_H+WORDBAR_H,trackH=height-trackTop,midY=trackTop+trackH/2;
+    const trackTop=TEXT_TOP+WORDBAR_H,trackH=height-trackTop,midY=trackTop+trackH/2;
     const samplesPerPx=VAD_SAMPLE_RATE/pps;let cutIndex=0;
     for(let x=0;x<width;x++){
       const t=(scrollLeft+x)/pps;if(t>duration)break;
@@ -260,7 +265,7 @@ export default function Timeline() {
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, width, height);
 
-    const trackTop = RULER_H + WORDBAR_H;
+    const trackTop = TEXT_TOP + WORDBAR_H;
     const trackH = height - trackTop;
 
     // Soft track wash
@@ -288,11 +293,11 @@ export default function Timeline() {
 
     // Wordbar lane background
     ctx.fillStyle = dark ? "#27272a" : "#f4f4f5";
-    ctx.fillRect(0, RULER_H, width, WORDBAR_H);
+    ctx.fillRect(0, TEXT_TOP, width, WORDBAR_H);
     ctx.strokeStyle = dark ? "#3f3f46" : "#ececef";
     ctx.beginPath();
-    ctx.moveTo(0, RULER_H + WORDBAR_H - 0.5);
-    ctx.lineTo(width, RULER_H + WORDBAR_H - 0.5);
+    ctx.moveTo(0, TEXT_TOP + WORDBAR_H - 0.5);
+    ctx.lineTo(width, TEXT_TOP + WORDBAR_H - 0.5);
     ctx.stroke();
 
     if (duration === 0) return;
@@ -322,60 +327,34 @@ export default function Timeline() {
       }
     }
 
-    // Cut range backgrounds (selected / hovered wash stronger)
-    cuts.forEach((cut, cutIndex) => {
-      const x0 = cut.start * pps - scrollLeft;
-      const x1 = cut.end * pps - scrollLeft;
-      if (x1 < 0 || x0 > width) return;
-      const selected = cutIndex === selectedCutIndex;
-      const hovered = cutIndex === hoveredCutIndex && !selected;
-      // Selected fills share the ring's box so the hatch can't spill past the radius.
-      const fillX = x0;
-      const fillY = selected ? trackTop + SELECTION_INSET : trackTop;
-      const fillW = x1 - x0;
-      const fillH = selected ? trackH - SELECTION_INSET * 2 : trackH;
-      ctx.fillStyle = selected
-        ? dark
-          ? "rgba(185, 28, 28, 0.62)"
-          : "rgba(254, 202, 202, 0.95)"
-        : hovered
-          ? dark
-            ? "rgba(153, 27, 27, 0.55)"
-            : "rgba(254, 226, 226, 0.9)"
-          : dark
-            ? "rgba(127, 29, 29, 0.45)"
-            : "rgba(254, 226, 226, 0.78)";
-      if (selected) {
-        roundRectPath(ctx, fillX, fillY, fillW, fillH, SELECTION_RADIUS);
-        ctx.fill();
-      } else {
-        ctx.fillRect(fillX, fillY, fillW, fillH);
+    // Batch the many small deletion regions into three paths. A repeating hatch
+    // replaces thousands of clipped diagonal strokes on every hover update.
+    for (const state of ['normal','hovered','selected'] as const) {
+      const selected=state==='selected',hovered=state==='hovered';
+      ctx.beginPath();let hasPath=false;
+      cuts.forEach((cut,index)=>{
+        const kind=index===selectedCutIndex?'selected':index===hoveredCutIndex?'hovered':'normal';
+        if(kind!==state)return;
+        const x0=cut.start*pps-scrollLeft,x1=cut.end*pps-scrollLeft;
+        if(x1<0||x0>width)return;
+        hasPath=true;
+        if(selected)roundRectPath(ctx,x0,trackTop+SELECTION_INSET,x1-x0,trackH-SELECTION_INSET*2,SELECTION_RADIUS);
+        else ctx.rect(x0,trackTop,x1-x0,trackH);
+      });
+      if(!hasPath)continue;
+      ctx.fillStyle=selected?(dark?'rgba(185, 28, 28, 0.62)':'rgba(254, 202, 202, 0.95)')
+        :hovered?(dark?'rgba(153, 27, 27, 0.55)':'rgba(254, 226, 226, 0.9)')
+        :(dark?'rgba(127, 29, 29, 0.45)':'rgba(254, 226, 226, 0.78)');
+      ctx.fill();
+      const tile=document.createElement('canvas');tile.width=6;tile.height=6;
+      const hatch=tile.getContext('2d');
+      if(hatch){
+        hatch.strokeStyle=selected?(dark?'rgba(252, 165, 165, 0.55)':'rgba(248, 113, 113, 0.65)')
+          :(dark?'rgba(248, 113, 113, 0.35)':'rgba(252, 165, 165, 0.45)');
+        hatch.lineWidth=1;hatch.beginPath();hatch.moveTo(-1,-1);hatch.lineTo(7,7);hatch.stroke();
+        const pattern=ctx.createPattern(tile,'repeat');if(pattern){ctx.fillStyle=pattern;ctx.fill();}
       }
-      // subtle hatch — clipped to the same (rounded) shape as the fill
-      ctx.save();
-      if (selected) {
-        roundRectPath(ctx, fillX, fillY, fillW, fillH, SELECTION_RADIUS);
-      } else {
-        ctx.beginPath();
-        ctx.rect(fillX, fillY, fillW, fillH);
-      }
-      ctx.clip();
-      ctx.strokeStyle = selected
-        ? dark
-          ? "rgba(252, 165, 165, 0.55)"
-          : "rgba(248, 113, 113, 0.65)"
-        : dark
-          ? "rgba(248, 113, 113, 0.35)"
-          : "rgba(252, 165, 165, 0.45)";
-      ctx.lineWidth = 1;
-      for (let x = fillX - fillH; x < fillX + fillW + fillH; x += 6) {
-        ctx.beginPath();
-        ctx.moveTo(x, fillY);
-        ctx.lineTo(x + fillH, fillY + fillH);
-        ctx.stroke();
-      }
-      ctx.restore();
-    });
+    }
 
     if (waveformBitmap) ctx.drawImage(waveformBitmap,0,0,width,height);
   }, [
@@ -395,8 +374,8 @@ export default function Timeline() {
     WORDBAR_H,
   ]);
 
-  // Re-follow every playback tick and explicit seek; manual panning never disables follow.
-  useEffect(()=>{const el=scrollRef.current;if(!el||dragging)return;el.scrollLeft=playheadScroll(currentTime*pps,el.scrollLeft,width,totalWidth,preferences.followMode);},[currentTime,playing,pps,width,totalWidth,preferences.followMode,dragging]);
+  // Manual navigation suspends follow until the explicit Go to playhead action.
+  useEffect(()=>{const el=scrollRef.current;if(!el||dragging||followPaused.current)return;const next=playheadScroll(currentTime*pps,el.scrollLeft,width,totalWidth,preferences.followMode);if(Math.abs(next-el.scrollLeft)>1){automaticScroll.current=next;el.scrollLeft=next;}},[currentTime,playing,pps,width,totalWidth,preferences.followMode,dragging]);
 
   // Shift + wheel pans anywhere over the timeline, including its toolbar.
   // Unmodified wheel/pinch keeps pointer-anchored zoom over the track.
@@ -406,6 +385,7 @@ export default function Timeline() {
     const surface=timelineRef.current;if(!surface)return;
     const onWheel = (e: WheelEvent) => {
       if (durationRef.current <= 0 || (e.target as HTMLElement).closest?.('[role="menu"],[role="listbox"]')) return;
+      followPaused.current=true;
       if(e.shiftKey&&!e.ctrlKey){
         e.preventDefault();
         const unit=e.deltaMode===1?16:e.deltaMode===2?el.clientWidth:1;
@@ -470,6 +450,7 @@ export default function Timeline() {
     if (dragRef.current) {
       const drag=dragRef.current;
       if(!cancel&&drag.type==='move-text'&&!drag.moved)useEditorStore.getState().seekTo(drag.start);
+      if(!cancel&&drag.type==='selection'&&!drag.moved)useEditorStore.getState().seekTo(drag.anchor);
       if(!cancel&&drag.type==='range'&&!drag.moved)useEditorStore.getState().seekTo(drag.start);
       useEditorStore.getState().endGesture();
       dragRef.current = null;
@@ -498,12 +479,19 @@ export default function Timeline() {
     (e: ReactPointerEvent) => {
       let t = timeFromClientX(e.clientX);
       const drag = dragRef.current;
-      if(drag?.type==='lane-height'){setTimelinePreferences({laneHeight:Math.max(28,Math.min(160,drag.height+drag.startY-e.clientY))});return;}
       if(drag?.type==='marquee'){
-        const rect=e.currentTarget.getBoundingClientRect(),x=e.clientX-rect.left+e.currentTarget.scrollLeft,y=Math.max(RULER_H,Math.min(RULER_H+WORDBAR_H,e.clientY-rect.top));
+        const rect=e.currentTarget.getBoundingClientRect(),x=e.clientX-rect.left+e.currentTarget.scrollLeft,y=Math.max(TEXT_TOP,Math.min(TEXT_TOP+WORDBAR_H,e.clientY-rect.top));
         const box={left:Math.min(x,drag.startX),top:Math.min(y,drag.startY),width:Math.abs(x-drag.startX),height:Math.abs(y-drag.startY)};setMarquee(box);
-        const ids=timelineWords.filter(word=>word.end*pps>=box.left&&word.start*pps<=box.left+box.width&&box.top<=RULER_H+WORDBAR_H-5&&box.top+box.height>=RULER_H+5).flatMap(word=>word.memberIds);
+        const ids=timelineWords.filter(word=>word.end*pps>=box.left&&word.start*pps<=box.left+box.width&&box.top<=TEXT_TOP+WORDBAR_H-5&&box.top+box.height>=TEXT_TOP+5).flatMap(word=>word.memberIds);
         useEditorStore.getState().selectWordRange([...new Set([...drag.baseIds,...ids])]);return;
+      }
+      if(drag?.type==='selection'){
+        if(!drag.moved&&Math.abs(e.clientX-drag.startX)<4)return;
+        drag.moved=true;
+        if(drag.edge==='start')setTimeSelection({start:Math.min(t,drag.end-.001),end:drag.end});
+        else if(drag.edge==='end')setTimeSelection({start:drag.start,end:Math.max(t,drag.start+.001)});
+        else {const delta=Math.max(-drag.start,Math.min(duration-drag.end,t-drag.anchor));setTimeSelection({start:drag.start+delta,end:drag.end+delta});}
+        return;
       }
       if(drag?.type==='range'){
         if(!drag.moved&&Math.abs(e.clientX-drag.startX)<4)return;
@@ -592,6 +580,7 @@ export default function Timeline() {
   // Ruler clicks place the playhead before any edit-selection handling.
   // Ruler seeking also leaves the current edit selection intact.
   const onSeekPointerDown = useCallback((e:ReactPointerEvent)=>{
+    if((e.target as HTMLElement).closest('[data-ai-proposal-badge],[data-agent-hint]'))return;
     if(e.button!==0||(e.target as HTMLElement).closest('[data-project-marker]'))return;
     const top=e.currentTarget.getBoundingClientRect().top;
     const y=e.clientY-top;
@@ -610,7 +599,7 @@ export default function Timeline() {
       if (target.closest("[data-tl-interactive]")) return;
 
       const rect=e.currentTarget.getBoundingClientRect(),y=e.clientY-rect.top;
-      if(y>=RULER_H&&y<RULER_H+WORDBAR_H){
+      if(y>=TEXT_TOP&&y<TEXT_TOP+WORDBAR_H){
         e.preventDefault();e.stopPropagation();const startX=e.clientX-rect.left+e.currentTarget.scrollLeft;
         const baseIds=e.shiftKey?useEditorStore.getState().selectedWordIds:[];
         dragRef.current={type:'marquee',startX,startY:y,baseIds};setMarquee({left:startX,top:y,width:0,height:0});setDragging(true);e.currentTarget.setPointerCapture(e.pointerId);
@@ -635,6 +624,13 @@ export default function Timeline() {
     },
     [clips, cuts, timeFromClientX,WORDBAR_H]
   );
+
+  const onWordPointerDown=useCallback((e:ReactPointerEvent,w:TimelineWord)=>{
+    if(e.button!==0||(e.target as HTMLElement).dataset.edge)return;e.stopPropagation();
+    const store=useEditorStore.getState();if(e.ctrlKey||e.metaKey||e.altKey)return;
+    store.selectWordRange(w.memberIds,e.shiftKey);setTimeSelection(null);
+    if(!e.shiftKey){e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);dragRef.current={type:'move-text',ids:w.memberIds,startX:e.clientX,pointerTime:timeFromClientX(e.clientX),start:w.start,end:w.end,applied:0,moved:false,ownEdges:w.members.flatMap(m=>[m.start,m.end])};setDragging(true);}
+  },[timeFromClientX]);
 
   const startWordDrag = useCallback(
     (e: ReactPointerEvent, block: Word & {members?:Word[]}, edge: "start" | "end") => {
@@ -703,13 +699,23 @@ export default function Timeline() {
   const startDeletionDrag=useCallback((e:ReactPointerEvent,index:number,edge:'start'|'end')=>{
     if(e.button!==0)return;e.preventDefault();e.stopPropagation();e.currentTarget.setPointerCapture(e.pointerId);useEditorStore.getState().beginGesture();const cut=cuts[index];dragRef.current={type:'deletion',edge,start:cut.start,end:cut.end,lo:cuts[index-1]?.end??0,hi:cuts[index+1]?.start??duration};setDragging(true);
   },[cuts,duration]);
-  const openContext=(e:React.MouseEvent)=>{
+  const openContext=useCallback((e:React.MouseEvent,word?:TimelineWord)=>{
     e.preventDefault();e.stopPropagation();const wordEl=(e.target as HTMLElement).closest<HTMLElement>('[data-timeline-word]');
-    const wordId=wordEl?Number(wordEl.dataset.timelineWord):undefined;const time=timeFromClientX(e.clientX);const store=useEditorStore.getState();
-    if(wordId!==undefined){const members=(wordEl?.dataset.wordIds??String(wordId)).split(',').map(Number);if(!members.some(id=>store.selectedWordIds.includes(id)))store.selectWordRange(members);}else seekTo(time);
+    const wordId=word?.id??(wordEl?Number(wordEl.dataset.timelineWord):undefined);const time=timeFromClientX(e.clientX);const store=useEditorStore.getState();
+    if(wordId!==undefined){const members=word?.memberIds??(wordEl?.dataset.wordIds??String(wordId)).split(',').map(Number);if(!members.some(id=>store.selectedWordIds.includes(id)))store.selectWordRange(members);}
     setContextError('');setContext({x:e.clientX,y:e.clientY,time,wordId,detection:detected.find(range=>String(range.start)===(e.target as HTMLElement).closest<HTMLElement>('[data-detection-start]')?.dataset.detectionStart)});
-  };
+  },[timeFromClientX,detected]);
   const safeAction=(action:()=>void)=>()=>{try{action();}catch(e){setContextError(e instanceof Error?e.message:String(e));}};
+  const annotationRange=(fallback:number)=>{
+    if(timeSelection)return timeSelection;
+    const selected=words.filter(w=>selectedWordIds.includes(w.id));
+    return selected.length?{start:Math.min(...selected.map(w=>w.start)),end:Math.max(...selected.map(w=>w.end))}:{start:fallback,end:fallback};
+  };
+  const createAnnotation=(fallback:number)=>{
+    const range=annotationRange(fallback);
+    addNote(range.start,range.end===range.start?undefined:range.end);
+    setTimeSelection(null);
+  };
   const contextActions:MenuAction[]=[];
   if(context?.detection)contextActions.push({id:'delete-detected',label:f('Mark detected region for deletion'),icon:<Trash2 size={13}/>,shortcut:'⌫',run:()=>useEditorStore.getState().cutRanges(detectionCuts([context.detection!],silenceSettings,duration))});
   if(context&&duration>0){
@@ -729,14 +735,13 @@ export default function Timeline() {
   }
 
   // Word labels for the visible window
-  const visibleWords=useMemo(()=>{const start=scrollLeft/pps-1,end=(scrollLeft+width)/pps+1;return timelineWords.filter(w=>w.end>=start&&w.start<=end);},[timelineWords,pps,scrollLeft,width]);
+  const visibleWords=useMemo(()=>{const start=(scrollLeft-32)/pps,end=(scrollLeft+width+32)/pps;return timelineWords.filter(w=>w.end>=start&&w.start<=end);},[timelineWords,pps,scrollLeft,width]);
 
   const playheadX = currentTime * pps - scrollLeft;
   const showHandles = pps >= HANDLE_VIS_PPS;
 
   return (
     <footer ref={timelineRef} aria-label={f("Timeline")} style={{height:208+WORDBAR_H-36}} className="relative flex h-48 shrink-0 flex-col border-t border-zinc-200 bg-white sm:h-52 dark:border-zinc-800 dark:bg-zinc-900">
-        <div role="separator" aria-label={f('Text lane height')} aria-orientation="horizontal" aria-valuemin={28} aria-valuemax={160} aria-valuenow={WORDBAR_H} tabIndex={0} data-tl-interactive className="absolute z-30 h-1 w-full cursor-row-resize bg-transparent hover:bg-indigo-400 focus:bg-indigo-400 dark:bg-transparent" style={{top:-2}} onKeyDown={e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();e.stopPropagation();setTimelinePreferences({laneHeight:Math.max(28,Math.min(160,WORDBAR_H+(e.key==='ArrowUp'?-4:4)))});}}} onPointerMove={onPointerMove} onPointerDown={e=>{if(e.button!==0)return;e.preventDefault();e.stopPropagation();dragRef.current={type:'lane-height',startY:e.clientY,height:WORDBAR_H};setDragging(true);e.currentTarget.setPointerCapture(e.pointerId);}}/>
       {/* Mobile wraps the transport onto its own row; from `sm` up it is
           absolutely centred so it stays put as the side groups change width. */}
       <div className="relative flex shrink-0 flex-wrap items-center gap-x-2 border-b border-zinc-100 px-2.5 sm:h-10 sm:flex-nowrap dark:border-zinc-800">
@@ -800,8 +805,9 @@ export default function Timeline() {
             {group:f('Text and phrases'),id:'group',label:f('Group or ungroup'),icon:<Merge size={13}/>,disabled:!ready||selectedWordIds.length<2,run:safeAction(()=>useEditorStore.getState().toggleSelectedPhrase())},
             {group:f('Text and phrases'),id:'close-text-gaps',label:f('Remove text gaps'),icon:<Merge size={13}/>,disabled:selectedWordIds.length<2,run:()=>useEditorStore.getState().closeSelectedTextGaps()},
             {group:f('Text and phrases'),id:'ungroup',label:f('Ungroup'),icon:<SquareSplitHorizontal size={13}/>,disabled:!ready||!selectedWordIds.length,run:()=>useEditorStore.getState().ungroupSelectedPhrase()},
-            {group:f('Playback and navigation'),id:'add-marker',label:f('Add marker'),icon:<span aria-hidden>◆</span>,disabled:!ready,run:()=>useEditorStore.getState().addMarker(useEditorStore.getState().currentTime)},
+            {group:f('Playback and navigation'),id:'add-marker',label:f('Add note'),icon:<span aria-hidden>◆</span>,disabled:!duration,run:()=>createAnnotation(useEditorStore.getState().currentTime)},
             {group:f('Playback and navigation'),id:'snapping',label:f('Snapping'),icon:<Magnet size={13}/>,checked:preferences.snapping,favoritable:false,run:()=>setTimelinePreferences({snapping:!preferences.snapping})},
+            {group:f('Playback and navigation'),id:'go-playhead',label:f('Go to playhead'),icon:<Play size={13}/>,run:()=>{followPaused.current=false;const el=scrollRef.current;if(el){const next=playheadScroll(currentTime*pps,el.scrollLeft,width,totalWidth,'center');automaticScroll.current=next;el.scrollLeft=next;}}},
             {group:f('Playback and navigation'),id:'skip-deletions',label:f('Skip marked ranges'),icon:<Play size={13}/>,checked:skipDeletions,favoritable:false,run:()=>useEditorStore.getState().toggleSkipDeletions()},
             {group:f('Playback and navigation'),id:'follow-playhead',label:f('Center playhead'),icon:<Play size={13}/>,checked:preferences.followMode==='center',favoritable:false,title:f('Off: follow at the edge with padding'),run:()=>setTimelinePreferences({followMode:preferences.followMode==='center'?'edge':'center'})},
             {group:f('Analysis'),id:'silence',label:f('Silence detection (Experimental)'),icon:<AudioLines size={13}/>,run:openSilence},
@@ -814,7 +820,7 @@ export default function Timeline() {
         </div>
       </div>
 
-      <div ref={outerRef} className="relative min-h-0 flex-1" style={{minHeight:WORDBAR_H+RULER_H+96}}>
+      <div ref={outerRef} className="relative min-h-0 flex-1" style={{minHeight:WORDBAR_H+TEXT_TOP+96}}>
         <canvas
           ref={canvasRef}
           className="pointer-events-none absolute inset-0 h-full w-full"
@@ -824,7 +830,8 @@ export default function Timeline() {
           ref={scrollRef}
           onScroll={(e) => {
             const next = e.currentTarget.scrollLeft;
-            setScrollLeft(next);
+            if(automaticScroll.current===null||Math.abs(next-automaticScroll.current)>1)followPaused.current=true;
+            automaticScroll.current=null;setScrollLeft(next);
           }}
           onContextMenu={openContext}
           onPointerDownCapture={onSeekPointerDown}
@@ -838,17 +845,21 @@ export default function Timeline() {
 
             {marquee&&<div data-marquee className="pointer-events-none absolute z-30 border border-indigo-500 bg-indigo-400/15" style={marquee}/>}
 
-            {silenceSettings.visible&&detected.filter(range=>range.end*pps>=scrollLeft&&range.start*pps<=scrollLeft+width).map(range=><button key={range.start+':'+range.kind} data-tl-interactive data-detection-start={range.start} type="button" aria-label={f(range.kind==='amplitude'?'Amplitude silence':range.kind==='noSpeech'?'No speech':'Overlap')+' '+range.start.toFixed(2)+'–'+range.end.toFixed(2)} title={f('Select a detected region. Right-click for actions.')} onPointerDown={event=>event.stopPropagation()} onClick={()=>{useEditorStore.setState({selectedClipIndex:null,selectedCutIndex:null,selectedWordIds:[]});}} onKeyDown={event=>{if(event.key==='Delete'||event.key==='Backspace'){event.preventDefault();event.stopPropagation();useEditorStore.getState().cutRanges(detectionCuts([range],silenceSettings,duration));}}} className="absolute z-[5] h-2 rounded-sm opacity-75 hover:opacity-100 focus:outline-2 focus:outline-offset-1 focus:outline-zinc-900 dark:focus:outline-white" style={{left:range.start*pps,width:Math.max(2,(range.end-range.start)*pps),top:RULER_H+WORDBAR_H+1,backgroundColor:silenceSettings.colors[range.kind]}}/>)}
-            {timeSelection&&<div data-time-selection className="pointer-events-none absolute z-20 border border-indigo-500 bg-indigo-400/20" style={{left:timeSelection.start*pps,width:(timeSelection.end-timeSelection.start)*pps,top:RULER_H+WORDBAR_H,bottom:0}}/>}
-            {markers.filter(m=>m.time*pps>=scrollLeft-12&&m.time*pps<=scrollLeft+width+12).map((m)=><button key={m.id} data-tl-interactive data-project-marker={m.id} type="button" title={m.name||f('Marker {number}',{number:markers.indexOf(m)+1})} aria-label={m.name||f('Marker {number}',{number:markers.indexOf(m)+1})} className="absolute top-0 z-40 h-4 w-3 -translate-x-1/2 text-amber-500 hover:text-amber-600" style={{left:m.time*pps}} onPointerDown={e=>{e.preventDefault();e.stopPropagation();seekTo(m.time);}}>◆</button>)}
+            {silenceSettings.visible&&detected.filter(range=>range.end*pps>=scrollLeft&&range.start*pps<=scrollLeft+width).map(range=><button key={range.start+':'+range.kind} data-tl-interactive data-detection-start={range.start} type="button" aria-label={f(range.kind==='amplitude'?'Amplitude silence':range.kind==='noSpeech'?'No speech':'Overlap')+' '+range.start.toFixed(2)+'–'+range.end.toFixed(2)} title={f('Select a detected region. Right-click for actions.')} onPointerDown={event=>event.stopPropagation()} onClick={()=>{useEditorStore.setState({selectedClipIndex:null,selectedCutIndex:null,selectedWordIds:[]});}} onKeyDown={event=>{if(event.key==='Delete'||event.key==='Backspace'){event.preventDefault();event.stopPropagation();useEditorStore.getState().cutRanges(detectionCuts([range],silenceSettings,duration));}}} className="absolute z-[5] h-2 rounded-sm opacity-75 hover:opacity-100 focus:outline-2 focus:outline-offset-1 focus:outline-zinc-900 dark:focus:outline-white" style={{left:range.start*pps,width:Math.max(2,(range.end-range.start)*pps),top:TEXT_TOP+WORDBAR_H+1,backgroundColor:silenceSettings.colors[range.kind]}}/>)}
+            {timeSelection&&<div data-time-selection data-tl-interactive className="absolute z-[46] cursor-grab border border-indigo-500 bg-indigo-400/20" style={{left:timeSelection.start*pps,width:(timeSelection.end-timeSelection.start)*pps,top:TEXT_TOP+WORDBAR_H,bottom:0}}
+              onPointerDown={e=>{if(e.button!==0)return;e.preventDefault();e.stopPropagation();dragRef.current={type:'selection',...timeSelection,anchor:timeFromClientX(e.clientX),startX:e.clientX,edge:(e.target as HTMLElement).dataset.selectionEdge as 'start'|'end'|undefined,moved:false};setDragging(true);e.currentTarget.setPointerCapture(e.pointerId);}}>
+              <div data-selection-edge="start" className="absolute inset-y-0 left-0 w-2 cursor-ew-resize"/><div data-selection-edge="end" className="absolute inset-y-0 right-0 w-2 cursor-ew-resize"/>
+            </div>}
+            <AgentTimeline pps={pps} duration={duration} targets={snapCandidates} snapping={preferences.snapping}/>
+            <MarkerLane pps={pps} duration={duration} width={totalWidth} scrollLeft={scrollLeft} viewportWidth={width} targets={snapCandidates} snapping={preferences.snapping}/>
             {/* Split markers between touching clips — hover to reveal "join" */}
-            {splits.map((b) => {
+            {splits.filter(b=>b.id===hoveredSplitId).map((b) => {
               const hovered = hoveredSplitId === b.id;
               return (
                 <div
                   key={`split-${b.id}`}
                   className="pointer-events-none absolute z-[8] flex -translate-x-1/2 justify-center items-center"
-                  style={{ left: b.time * pps, top: RULER_H + WORDBAR_H + 4, bottom: 0, width: 18 }}
+                  style={{ left: b.time * pps, top: TEXT_TOP + WORDBAR_H + 4, bottom: 0, width: 18 }}
                 >
                   {hovered && (
                     <button
@@ -877,7 +888,7 @@ export default function Timeline() {
                     2,
                     (cuts[selectedCutIndex].end - cuts[selectedCutIndex].start) * pps
                   ),
-                  top: RULER_H + WORDBAR_H + SELECTION_INSET,
+                  top: TEXT_TOP + WORDBAR_H + SELECTION_INSET,
                   bottom: SELECTION_INSET,
                 }}
               />
@@ -897,7 +908,7 @@ export default function Timeline() {
                     className="tl-trim-handle absolute z-[6] -translate-x-1/2 cursor-ew-resize"
                     style={{
                       left: clip.start * pps,
-                      top: RULER_H + WORDBAR_H + 4,
+                      top: TEXT_TOP + WORDBAR_H + 4,
                       bottom: 4,
                       opacity: selected ? 1 : 0.7,
                     }}
@@ -917,7 +928,7 @@ export default function Timeline() {
                     className="tl-trim-handle absolute z-[6] -translate-x-1/2 cursor-ew-resize"
                     style={{
                       left: clip.end * pps,
-                      top: RULER_H + WORDBAR_H + 4,
+                      top: TEXT_TOP + WORDBAR_H + 4,
                       bottom: 4,
                       opacity: selected ? 1 : 0.7,
                     }}
@@ -937,7 +948,7 @@ export default function Timeline() {
                       style={{
                         left: clip.start * pps,
                         width: Math.max(2, (clip.end - clip.start) * pps),
-                        top: RULER_H + WORDBAR_H + SELECTION_INSET,
+                        top: TEXT_TOP + WORDBAR_H + SELECTION_INSET,
                         bottom: SELECTION_INSET,
                       }}
                     />
@@ -948,114 +959,21 @@ export default function Timeline() {
 
             <DeletionHandles cuts={cuts} selected={selectedCutIndex} duration={duration} pps={pps} onStart={startDeletionDrag}/>
             {/* Wordbar chips */}
-            {visibleWords.map((w) => {
-              const wWidth = Math.max(6, (w.end - w.start) * pps - 1);
-              const hovered = hoveredWordId === w.id;
-              const cutOut = isWordCutOut(w, cuts);
-              const selectedMembers=w.members.filter(member=>selectedWordSet.has(member.id));
-              const wordSelected=selectedMembers.length===w.memberIds.length;
-              const partiallySelected=selectedMembers.length>0&&!wordSelected;
-              const placeholder = isDisfluencyPlaceholder(w.text);
-              const displayText = w.text.trim() ? w.text : f("Empty text");
-              const showWordHandles = showHandles && (hovered || wWidth > 28);
-              return (
-                <div
-                  key={w.id}
-                  data-timeline-word={w.id}
-                  data-word-ids={w.memberIds.join(",")}
-                  data-selection={wordSelected?"full":partiallySelected?"partial":"none"}
-                  data-tl-interactive
-                  className={`tl-word absolute z-[3] flex items-center overflow-hidden rounded-md border text-[10px] leading-none transition-[box-shadow,background-color,border-color] duration-150 ${
-                    cutOut
-                      ? "border-red-200/90 bg-red-50/95 text-red-400 line-through dark:border-red-900/90 dark:bg-red-950/60 dark:text-red-400"
-                      : wordSelected
-                        ? "border-indigo-300 bg-indigo-100/70 text-zinc-800 dark:border-indigo-500/60 dark:bg-indigo-950/50 dark:text-zinc-100"
-                        : placeholder
-                          ? hovered
-                            ? "border-amber-300/90 bg-amber-50 text-amber-800 shadow-sm shadow-amber-500/10 dark:border-amber-700/80 dark:bg-amber-950/50 dark:text-amber-300"
-                            : "border-amber-200/90 bg-amber-50/90 text-amber-700/90 dark:border-amber-800/80 dark:bg-amber-950/40 dark:text-amber-400/90"
-                          : hovered
-                            ? "border-neutral-300 bg-white text-zinc-700 shadow-sm shadow-neutral-500/10 dark:border-neutral-600 dark:bg-zinc-800 dark:text-zinc-200 dark:shadow-black/20"
-                            : "border-zinc-200/90 bg-white/95 text-zinc-600 dark:border-zinc-700/90 dark:bg-zinc-800/95 dark:text-zinc-300"
-                  } ${wordSelected ? "ring-1 ring-indigo-400/80" : ""}`}
-                  style={{
-                    left: w.start * pps,
-                    top: RULER_H + 5,
-                    width: wWidth,
-                    height: WORDBAR_H - 10,
-                  }}
-                  title={
-                    placeholder
-                      ? showHandles
-                        ? t("timeline.hesitationAdjust")
-                        : t("timeline.hesitationCut")
-                      : showHandles
-                        ? t("timeline.dragTiming", { word: displayText })
-                        : displayText
-                  }
-                  onPointerEnter={() => setHoveredWordId(w.id)}
-                  onPointerLeave={() =>
-                    setHoveredWordId((id) => (id === w.id ? null : id))
-                  }
-                  onPointerDown={(e) => {
-                    if(e.button!==0||(e.target as HTMLElement).dataset.edge)return;e.stopPropagation();
-                    const store=useEditorStore.getState();if(e.ctrlKey||e.metaKey||e.altKey)return;store.selectWordRange(w.memberIds,e.shiftKey);setTimeSelection(null);if(!e.shiftKey){e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);dragRef.current={type:'move-text',ids:w.memberIds,startX:e.clientX,pointerTime:timeFromClientX(e.clientX),start:w.start,end:w.end,applied:0,moved:false,ownEdges:w.members.flatMap(m=>[m.start,m.end])};setDragging(true);}
-                  }}
-                >
-                  {partiallySelected&&selectedMembers.map(member=><span key={member.id} className="pointer-events-none absolute inset-y-0 bg-indigo-400/25" style={{left:`${100*(member.start-w.start)/(w.end-w.start)}%`,width:`${100*(member.end-member.start)/(w.end-w.start)}%`}}/>)}
-                  <span className="pointer-events-none relative min-w-0 flex-1 truncate px-1.5">
-                    {displayText}
-                  </span>
-                  {showWordHandles && (
-                    <>
-                      <span
-                        data-edge="start"
-                        data-tl-interactive
-                        onPointerDown={(e) => startWordDrag(e, w, "start")}
-                        className="tl-word-handle absolute inset-y-0 left-0 z-10 w-1.5 cursor-ew-resize"
-                      >
-                        <span
-                          className={`absolute inset-y-1 left-0 w-0.5 rounded-full transition-all duration-150 ${
-                            cutOut
-                              ? "bg-red-400/70"
-                              : hovered
-                                ? "bg-neutral-500 opacity-100 dark:bg-neutral-300"
-                                : "bg-zinc-300 opacity-0 group-hover:opacity-100 dark:bg-zinc-600"
-                          }`}
-                          style={{ opacity: hovered ? 1 : 0.55 }}
-                        />
-                      </span>
-                      <span
-                        data-edge="end"
-                        data-tl-interactive
-                        onPointerDown={(e) => startWordDrag(e, w, "end")}
-                        className="tl-word-handle absolute inset-y-0 right-0 z-10 w-1.5 cursor-ew-resize"
-                      >
-                        <span
-                          className={`absolute inset-y-1 right-0 w-0.5 rounded-full transition-all duration-150 ${
-                            cutOut
-                              ? "bg-red-400/70"
-                              : hovered
-                                ? "bg-neutral-500 opacity-100 dark:bg-neutral-300"
-                                : "bg-zinc-300 opacity-0 group-hover:opacity-100 dark:bg-zinc-600"
-                          }`}
-                          style={{ opacity: hovered ? 1 : 0.55 }}
-                        />
-                      </span>
-                    </>
-                  )}
-                </div>
-              );
-            })}
+            <TimelineWordLane words={visibleWords} cuts={cuts} selectedWordSet={selectedWordSet} pps={pps} scrollLeft={scrollLeft} width={width} top={TEXT_TOP} height={WORDBAR_H} dark={dark} showHandles={showHandles} onWordPointerDown={onWordPointerDown} onWordContext={openContext} startWordDrag={startWordDrag}/>
           </div>
         </div>
 
         {playheadX >= -2 && playheadX <= width + 2 && (
           <div
-            className="pointer-events-none absolute top-0 bottom-0 z-20 w-px bg-zinc-900/90 dark:bg-zinc-100/90"
+            data-playhead className="pointer-events-none absolute top-0 bottom-0 z-[50] w-px bg-zinc-900/90 dark:bg-zinc-100/90"
             style={{ transform: `translateX(${playheadX}px)` }}
           >
-            <div className="absolute -top-px left-1/2 h-2.5 w-2.5 -translate-x-1/2 rounded-sm bg-zinc-900 shadow-sm shadow-zinc-900/30 [clip-path:polygon(0_0,100%_0,100%_55%,50%_100%,0_55%)] dark:bg-zinc-100 dark:shadow-black/40" />
+            <div data-playhead-handle role="slider" aria-label={f('Playhead')} aria-valuemin={0} aria-valuemax={duration} aria-valuenow={currentTime} tabIndex={0}
+              onKeyDown={e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();seekTo(Math.max(0,Math.min(duration,currentTime+(e.key==='ArrowLeft'?-.1:.1))));}}}
+              onPointerDown={e=>{if(e.button!==0)return;e.preventDefault();e.stopPropagation();dragRef.current={type:'seek'};setDragging(true);e.currentTarget.setPointerCapture(e.pointerId);}}
+              onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId)){e.stopPropagation();seekTo(timeFromClientX(e.clientX));}}}
+              onContextMenu={openContext}
+              className="pointer-events-auto cursor-ew-resize absolute -top-px left-1/2 h-2.5 w-2.5 -translate-x-1/2 rounded-sm bg-zinc-900 shadow-sm shadow-zinc-900/30 [clip-path:polygon(0_0,100%_0,100%_55%,50%_100%,0_55%)] dark:bg-zinc-100 dark:shadow-black/40" />
           </div>
         )}
 
@@ -1065,7 +983,7 @@ export default function Timeline() {
           </div>
         )}
       </div>
-      {context&&<ContextMenu label={f('Timeline actions')} point={context} actions={[...contextActions,{id:'add-marker',label:f('Add marker'),icon:<span aria-hidden>◆</span>,run:()=>useEditorStore.getState().addMarker(context.time)}]} onClose={()=>setContext(null)}/>}
+      {context&&<ContextMenu label={f('Timeline actions')} point={context} actions={[...contextActions,{id:'add-marker',label:f('Add note'),icon:<span aria-hidden>◆</span>,run:()=>createAnnotation(context.time)}]} onClose={()=>setContext(null)}/>}
       {contextError&&<div role="alert" className="absolute bottom-52 right-4 z-50 rounded bg-white p-3 text-sm text-red-600 shadow dark:bg-zinc-900" onClick={()=>setContextError('')}>{f(contextError)}</div>}
     </footer>
   );

@@ -51,3 +51,6 @@ next-env.d.ts
 
 # Local user-provided test media; never publish recordings.
 /assets/example.mp4
+
+# Machine-readable automated test reports
+/test-results/

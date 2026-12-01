@@ -1,7 +1,14 @@
 "use client";
 import {selectionCleanupActions} from './SelectionCleanup';
-import MarkersPanel from "./MarkersPanel";
+import CaptionStylePanel from './CaptionStylePanel';
+import NotesPanel from "./NotesPanel";
+import EntryHeading from "./EntryHeading";
+import {addNoteAtPlayhead} from "./notes-navigation";
+import {openAgentDecision} from "./AgentDecisionDialog";
+import {useTimingLayout} from "@/lib/interface-preferences";
+import {decisionRangeLookup,transcriptDecisionRanges,reviewPresentationBlocks,sourceTime,sourceSpeechLookup} from "@/lib/transcript-decisions";
 import Dropdown from "./Dropdown";
+import Button from "./Button";
 
 import { useVirtualizer, defaultRangeExtractor } from "@tanstack/react-virtual";
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -12,11 +19,14 @@ import {
   ChevronLast,
   Eye,
   EyeOff,
+  Flag,
   Merge,
   Pencil,
   RotateCcw,
   Scissors,
   VolumeOff,
+  Sparkles,
+  Clock,
 } from "lucide-react";
 import { FloatingPortal } from "@floating-ui/react";
 import { useEditorStore } from "@/lib/store";
@@ -26,7 +36,7 @@ import ClipNameInput from './ClipNameInput';
 import RealignSelection from './RealignSelection';
 import {alignmentSelection,type AlignmentSelection} from '@/lib/correction-alignment';
 import ActionMenu from './ActionMenu';
-import {intervalDuration,hiddenSelectionCount} from '@/lib/transcript-presentation';
+import {hiddenSelectionCount} from '@/lib/transcript-presentation';
 import {transcriptBlocks,projectPhrases,correctionSelection,type TranscriptBlock} from '@/lib/transcript-structure';
 import TranscriptionSetup from "./TranscriptionSetup";
 import TranscriptToolsMenu from "./TranscriptToolsMenu";
@@ -67,8 +77,12 @@ const WordSpan = memo(function WordSpan({
   onClick,
   onRangeClick,
   groupIds,
+  decision,
+  decisionEnd=false,
 }: {
   word: Word;
+  decision?:{id:string;kind:"cut"|"review"|"correct"};
+  decisionEnd?:boolean;
   /** True when the word is removed from the edited media (deleted or covered by a cut). */
   cutOut: boolean;
   active: boolean;
@@ -85,6 +99,7 @@ const WordSpan = memo(function WordSpan({
   // The trailing space lives inside the span so that selection and deletion
   // highlights are continuous across words instead of breaking at each gap.
   return (
+    <>
     <span
       data-wid={word.id}
       data-phrase={groupIds.length>1?groupIds[0]:undefined}
@@ -99,19 +114,27 @@ const WordSpan = memo(function WordSpan({
         e.currentTarget.closest<HTMLElement>('[data-transcript-editor]')?.focus({preventScroll:true});
         onClick(word,e.currentTarget,e.ctrlKey);
       }}
-      className={`${groupIds.length>1?'border-b-2 border-indigo-300 bg-indigo-50/50 dark:border-indigo-600 dark:bg-indigo-950/30 '+(groupIds[0]===word.id?'rounded-l ':'')+(groupIds.at(-1)===word.id?'rounded-r ':''):''} ${partial?'underline decoration-dotted decoration-amber-500':''} py-0.5 cursor-pointer transition-colors duration-75 ${cutOut
-        ? "word-deleted bg-red-50 text-red-600 line-through decoration-red-300 dark:bg-red-950/40 dark:text-red-400 dark:decoration-red-800"
-        : active
-          ? "bg-neutral-200/80 text-zinc-900 dark:bg-neutral-700/80 dark:text-zinc-50"
-          : placeholder
-            ? "font-medium text-amber-700/90 hover:bg-amber-50 dark:text-amber-400/90 dark:hover:bg-amber-950/40"
-            : "text-zinc-800 hover:bg-neutral-50 dark:text-zinc-200 dark:hover:bg-neutral-800/60"
-        }`}
+      className={`transcript-decision-range cursor-pointer transition-colors duration-75 ${partial?'underline decoration-dotted decoration-amber-500':''} ${cutOut
+        ? "word-deleted bg-red-50 text-zinc-800 line-through decoration-red-300 dark:bg-red-950/40 dark:text-zinc-200 dark:decoration-red-800"
+        : decision?.kind==='correct' ? "bg-emerald-50 text-zinc-800 dark:bg-emerald-950/40 dark:text-zinc-200"
+        : decision?.kind==='review' ? "bg-amber-50 text-zinc-800 dark:bg-amber-950/40 dark:text-zinc-200"
+        : active ? "bg-neutral-200/80 text-zinc-900 dark:bg-neutral-700/80 dark:text-zinc-50"
+        : "text-zinc-800 hover:bg-neutral-50 dark:text-zinc-200 dark:hover:bg-neutral-800/60"}`}
+      aria-label={decision?f(decision.kind==='correct'?'Agent text correction · audio unchanged':decision.kind==='cut'?'Agent mark for deletion':'Agent review · video retained'):undefined}
     >
       {emptyText?<span className="rounded border border-dashed border-current px-1 text-xs italic opacity-70">{f("Empty text")}</span>:word.text}{" "}
     </span>
+    {decision&&decisionEnd&&<span className="transcript-decision-origin"><Button variant="icon" aria-label={f("Agent decision")} title={f("Agent decision")} onMouseDown={event=>event.stopPropagation()} onDoubleClick={event=>event.stopPropagation()} onClick={event=>{event.stopPropagation();openAgentDecision(decision.id);}}><Sparkles size={12}/></Button></span>}
+    </>
   );
 });
+
+/** Render contiguous members together without merging word IDs or timing. Virtual rows remain bounded. */
+function phraseRuns(words:Word[],membership:Map<number,number[]>):Word[][]{
+ const runs:Word[][]=[];let previous:number|undefined;
+ for(const word of words){const group=membership.get(word.id)?.[0];if(group!==undefined&&group===previous)runs[runs.length-1].push(word);else runs.push([word]);previous=group;}
+ return runs;
+}
 
 /**
  * Descript-style edit boundary: the "|" between two clips created by a split.
@@ -147,10 +170,15 @@ export default function TranscriptPanel() {
   const f=useForkI18n();
   const [wordContext,setWordContext]=useState<{x:number;y:number;id:number}|null>(null);
   const [editError,setEditError]=useState('');
-  const [realignment,setRealignment]=useState<{selection:AlignmentSelection;projectId:string}|null>(null);
+  const [realignment,setRealignment]=useState<{selection:AlignmentSelection;projectId:string;versionId:string}|null>(null);
+  const [timingLayout,setTimingLayout]=useTimingLayout();
+  const markers=useEditorStore(s=>s.markers),manualCuts=useEditorStore(s=>s.manualCuts);
+  const decisionRanges=useMemo(()=>transcriptDecisionRanges(manualCuts,markers),[manualCuts,markers]);
+  const lookupDecision=useMemo(()=>decisionRangeLookup(decisionRanges),[decisionRanges]);
   const view=useEditorStore(s=>s.transcriptView),clipNames=useEditorStore(s=>s.clipNames);
   const { t } = useI18n();
   const allWords = useEditorStore((s) => s.words);
+  const hasSourceSpeech=useMemo(()=>sourceSpeechLookup(allWords),[allWords]);
   const words = useMemo(()=>allWords.filter(w=>!w.transcriptRemoved),[allWords]);
   const sceneBoundaries = useEditorStore((s) => s.sceneBoundaries);
   const duration = useEditorStore((s) => s.duration);
@@ -196,24 +224,26 @@ export default function TranscriptPanel() {
   const phrases=useEditorStore(s=>s.phrases);
   const blocks=useMemo(()=>transcriptBlocks(words,cuts,sceneBoundaries,duration,clipNames),[words,cuts,sceneBoundaries,duration,clipNames]);
   const phraseByWord=useMemo(()=>{const map=new Map<number,number[]>();for(const group of projectPhrases(phrases,blocks))for(const id of group.wordIds)map.set(id,group.wordIds);return map;},[phrases,blocks]);
+  const displayBlocks=useMemo(()=>reviewPresentationBlocks(blocks,decisionRanges),[blocks,decisionRanges]);
+  const decisionByWord=useMemo(()=>{const map=new Map<number,{id:string;kind:'cut'|'review'|'correct'}>();for(const word of words){const range=lookupDecision(word.start,word.end);if(range?.kind==='cut')map.set(word.id,range);else if(word.agentCorrectionId)map.set(word.id,{id:word.agentCorrectionId,kind:'correct'});else if(range)map.set(word.id,range);}return map;},[words,lookupDecision]);
   const continuousWords=useMemo(()=>showDeleted?words:words.filter(word=>!cutOutIds.has(word.id)),[words,showDeleted,cutOutIds]);
   const flowLines=useTranscriptFlow(continuousWords,view==='continuous',containerRef);
   const turns=useMemo(()=>{
-    if(view==='continuous')return flowLines.map((line,index)=>({speaker:-1,words:line,block:undefined as TranscriptBlock|undefined,key:`continuous:${line[0].id}`,sourceWordIds:line.map(word=>word.id),sourceStart:line[0].id,first:index===0}));
-    const groups:Array<{speaker:number;words:Word[];block?:TranscriptBlock}>=view==='speakers'?groupWordsBySpeaker(words):blocks.map(block=>({speaker:-1,words:block.words,block}));
+    if(view==='continuous')return flowLines.map((line,index)=>({speaker:-1,words:line,block:undefined as TranscriptBlock|undefined,sequence:index+1,key:`continuous:${line[0].id}`,sourceWordIds:line.map(word=>word.id),sourceStart:line[0].id,first:index===0}));
+    const groups:Array<{speaker:number;words:Word[];block?:TranscriptBlock}>=view==='speakers'?groupWordsBySpeaker(words):displayBlocks.map(block=>({speaker:-1,words:block.words,block}));
     return groups.flatMap((turn,groupIndex)=>{
       const sourceWordIds=turn.words.map(word=>word.id),sourceStart=turn.words[0]?.id??-1;
-      const rows:Array<typeof turn & {key:string;sourceWordIds:number[];sourceStart:number;first:boolean}>=[];
-      for(let i=0;i<Math.max(1,turn.words.length);i+=80){const rowWords=turn.words.slice(i,i+80);if(view==='clips'||showDeleted||rowWords.some(word=>!cutOutIds.has(word.id)))rows.push({...turn,key:`${view}:${turn.block?.id??groupIndex}:${i}`,words:rowWords,sourceWordIds,sourceStart,first:i===0});}return rows;
+      const rows:Array<typeof turn & {key:string;sourceWordIds:number[];sourceStart:number;first:boolean;sequence:number}>=[];
+      for(let i=0;i<Math.max(1,turn.words.length);i+=80){const rowWords=turn.words.slice(i,i+80);if(view==='clips'||showDeleted||rowWords.some(word=>!cutOutIds.has(word.id)))rows.push({...turn,key:`${view}:${turn.block?.id??groupIndex}:${i}`,words:rowWords,sourceWordIds,sourceStart,first:i===0,sequence:groupIndex+1});}return rows;
     });
-  },[words,showDeleted,cutOutIds,blocks,view,flowLines]);
+  },[words,showDeleted,cutOutIds,displayBlocks,view,flowLines]);
   const rowByWord=useMemo(()=>{const index=new Map<number,number>();turns.forEach((turn,row)=>turn.words.forEach(word=>index.set(word.id,row)));return index;},[turns]);
   const [dragAnchor,setDragAnchor]=useState<number|null>(null);
   const dragAnchorRef=useRef<number|null>(null),lastDragAt=useRef(0);
   useEffect(()=>{const release=()=>{if(dragAnchorRef.current!==null){lastDragAt.current=Date.now();dragAnchorRef.current=null;}setDragAnchor(null);};window.addEventListener('mouseup',release);return()=>window.removeEventListener('mouseup',release);},[]);
   const selectedIds=useMemo(()=>new Set(selectedWordIds),[selectedWordIds]);
   const pinnedRows=useMemo(()=>[selectedWordIds[0],selectedWordIds[selectedWordIds.length-1],dragAnchor??-1].map(id=>rowByWord.get(id)).filter((row):row is number=>row!==undefined),[selectedWordIds,rowByWord,dragAnchor]);
-  const virtualizer=useVirtualizer({count:turns.length,getScrollElement:()=>scrollRef.current,estimateSize:()=>view==='continuous'?32:180,overscan:3,scrollMargin:72,
+  const virtualizer=useVirtualizer({count:turns.length,getScrollElement:()=>scrollRef.current,estimateSize:()=>view==='continuous'?32:180,overscan:3,scrollMargin:32,
     getItemKey:useCallback((index:number)=>turns[index].key,[turns]),
     rangeExtractor:useCallback((range: Parameters<typeof defaultRangeExtractor>[0])=>Array.from(new Set([...defaultRangeExtractor(range),...pinnedRows])).sort((a,b)=>a-b),[pinnedRows]),
   });
@@ -245,6 +275,8 @@ export default function TranscriptPanel() {
   } | null>(null);
   // Mirrors Correct / Speaker pickers so selection handlers freeze highlights.
   const freezeSelectionRef = useRef(false);
+  const correctionOwnerRef=useRef<{projectId:string|null;versionId:string}|null>(null);
+  const importGeneration=useRef(0);
 
   const {
     selection,
@@ -260,6 +292,22 @@ export default function TranscriptPanel() {
     freezeSelectionRef,
     renderRevision,
   });
+
+  // Word IDs are shared across versions; close old selection/edit UI before it can
+  // operate on identically numbered words in another timeline.
+  useEffect(()=>{
+    const pendingImport=importGeneration;
+    const reset=()=>{
+      pendingImport.current++;correctionOwnerRef.current=null;freezeSelectionRef.current=false;
+      setWordContext(null);setEditError('');setRealignment(null);setCorrecting(null);setCorrectText('');
+      setAssigningSpeaker(null);setDragAnchor(null);clearSelection();
+    };
+    const off=useEditorStore.subscribe((next,previous)=>{
+      if(next.projectId!==previous.projectId||next.activeVersionId!==previous.activeVersionId)reset();
+    });
+    window.addEventListener('rescript:version-changed',reset);
+    return()=>{pendingImport.current++;off();window.removeEventListener('rescript:version-changed',reset);};
+  },[clearSelection]);
 
   const {
     showFollowControl,
@@ -308,10 +356,16 @@ export default function TranscriptPanel() {
       ) {
         return;
       }
+      const generation=++importGeneration.current;
+      const owner=useEditorStore.getState();
       try {
         const imported = await parseTranscriptFile(file);
+        const current=useEditorStore.getState();
+        if(generation!==importGeneration.current||current.projectId!==owner.projectId||current.activeVersionId!==owner.activeVersionId)return;
+        if(current.words!==owner.words)throw Error('The transcript changed while reading the file. Import it again.');
         importWords(imported.words, imported.speakers);
       } catch (err) {
+        if(generation!==importGeneration.current)return;
         console.error(err);
         alert(
           err instanceof Error
@@ -340,6 +394,7 @@ export default function TranscriptPanel() {
     try{
       const {members}=correctionSelection(words,ids,blocks);
       freezeSelectionRef.current=true;setEditError('');
+      const owner=useEditorStore.getState();correctionOwnerRef.current={projectId:owner.projectId,versionId:owner.activeVersionId??'original'};
       setCorrecting({ids:members.map(word=>word.id)});
       setCorrectText(replacement??members.map(word=>word.text).join(' '));
       releaseToolbar();
@@ -351,7 +406,7 @@ export default function TranscriptPanel() {
   }, [selection,beginCorrection]);
 
   const closeCorrect = useCallback(() => {
-    freezeSelectionRef.current = false;
+    freezeSelectionRef.current = false;correctionOwnerRef.current=null;
     clearMarks();
     setCorrecting(null);
   }, [clearMarks]);
@@ -371,7 +426,8 @@ export default function TranscriptPanel() {
   }, [clearMarks, clearSelection]);
 
   const applyCorrection = useCallback(() => {
-    if (!correcting) return;
+    const owner=correctionOwnerRef.current,current=useEditorStore.getState();
+    if (!correcting||!owner||owner.projectId!==current.projectId||owner.versionId!==(current.activeVersionId??'original')) return;
     try{correctWords(correcting.ids, correctText);setEditError('');closeCorrect();}catch(e){setEditError(e instanceof Error?e.message:String(e));}
   }, [correcting, correctText, correctWords, closeCorrect]);
 
@@ -410,6 +466,21 @@ export default function TranscriptPanel() {
     if(e.key==='Enter'){e.preventDefault();e.stopPropagation();useEditorStore.getState().splitBeforeSelection();}
   };
   const [panel,setPanel]=useState('transcript');
+  const panelId=React.useId();
+  const panelTabs=[
+    {value:'transcript',label:t('transcript.header')},
+    {value:'notes',label:f('Notes')},
+  ];
+  const selectPanel=(value:string)=>{
+    setPanel(value);
+    useEditorStore.setState({captionStyleOpen:false});
+  };
+  useEffect(()=>{const show=()=>{setPanel('notes');useEditorStore.setState({captionStyleOpen:false});};window.addEventListener('rescript:show-ai',show);return()=>window.removeEventListener('rescript:show-ai',show);},[]);
+  useEffect(()=>{const show=()=>setPanel('notes');window.addEventListener('rescript:show-markers',show);return()=>window.removeEventListener('rescript:show-markers',show);},[]);
+  useEffect(()=>{const show=()=>{setPanel('notes');useEditorStore.setState({captionStyleOpen:false});};window.addEventListener('rescript:show-notes',show);return()=>window.removeEventListener('rescript:show-notes',show);},[]);
+  const selectedMarkerId=useEditorStore(s=>s.selectedMarkerId);
+  useEffect(()=>{if(selectedMarkerId)setPanel('notes');},[selectedMarkerId]);
+  const captionStyleOpen=useEditorStore(s=>s.captionStyleOpen);
   const busy = status === "preparing" || status === "transcribing";
 
   return (
@@ -417,11 +488,31 @@ export default function TranscriptPanel() {
     // without it the panel wrapper scrolls instead of the list below.
     <section data-transcript-editor tabIndex={-1} onKeyDown={editKey} onContextMenu={e=>{const el=(e.target as HTMLElement).closest<HTMLElement>('[data-wid]');if(!el)return;e.preventDefault();const id=Number(el.dataset.wid);if(!useEditorStore.getState().selectedWordIds.includes(id))useEditorStore.getState().selectWordRange(e.ctrlKey?[id]:phraseByWord.get(id)??[id]);setWordContext({x:e.clientX,y:e.clientY,id});}} onDoubleClick={e=>{const el=(e.target as HTMLElement).closest<HTMLElement>('[data-wid]');if(el){const id=Number(el.dataset.wid);beginCorrection(e.ctrlKey?[id]:phraseByWord.get(id)??[id]);}}} className="outline-none relative flex min-h-0 min-w-0 overflow-y-hidden flex-1 flex-col bg-white dark:bg-zinc-900">
       <TranscriptionSetup />
-      {/* Floats above the scroller rather than sticking inside it, so the
-          rubber-band overscroll only carries the transcript, not the bar. */}
-      <div className="absolute inset-x-0 top-0 z-10 flex h-10 items-center gap-2 border-b border-zinc-100/80 bg-white/75 px-3 backdrop-blur-md sm:px-4 dark:border-zinc-800/80 dark:bg-zinc-900/75">
-        <div className="shrink-0"><Dropdown variant="button" label={f('Panel')} value={panel} options={[{value:'transcript',label:t('transcript.header')},{value:'markers',label:f('Markers')}]} onChange={setPanel}/></div>
-        <div style={{display:panel==='markers'?'none':undefined}} className="ml-auto flex items-center gap-2">
+      {/* The header stays outside the scrollers and wraps in narrow panes. */}
+      <div className="relative z-10 flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-zinc-100/80 bg-white/75 px-3 py-1 backdrop-blur-md sm:px-4 dark:border-zinc-800/80 dark:bg-zinc-900/75">
+        <div role="tablist" aria-label={f('Panel')} className="flex min-w-0 items-center gap-0.5" onKeyDown={event=>{
+          if(event.key==='Enter'||event.key===' '){event.stopPropagation();return;}
+          if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
+          event.preventDefault();
+          event.stopPropagation();
+          const tabs=[...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+          const index=tabs.indexOf(document.activeElement as HTMLButtonElement);
+          const next=event.key==='Home'?0:event.key==='End'?tabs.length-1:(index+(event.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length;
+          tabs[next]?.focus();
+          selectPanel(panelTabs[next].value);
+        }}>
+          {panelTabs.map(tab=><button key={tab.value} type="button" role="tab"
+            id={`${panelId}-tab-${tab.value}`} aria-controls={`${panelId}-panel-${tab.value}`}
+            aria-selected={!captionStyleOpen&&panel===tab.value} tabIndex={panel===tab.value?0:-1}
+            onClick={()=>selectPanel(tab.value)}
+            className={`h-8 whitespace-nowrap rounded-md border-b-2 px-2 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-blue-500 ${!captionStyleOpen&&panel===tab.value?'border-blue-500 bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100':'border-transparent text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200'}`}>
+            {tab.label}
+          </button>)}
+        </div>
+        {!captionStyleOpen&&<div className="shrink-0"><Dropdown variant="button" label={f('Source time')} value={timingLayout} options={[{value:'below',label:f('Time below title'),icon:<Clock size={14}/>},{value:'right',label:f('Time on the right'),icon:<Clock size={14}/>}]} onChange={value=>setTimingLayout(value==='right'?'right':'below')}/></div>}
+        <div className="shrink-0"><Dropdown variant="button" label={f('Caption style')} value={captionStyleOpen?'captions':f('Caption style')} options={[{value:'captions',label:f('Caption style')}]} onChange={()=>useEditorStore.setState({captionStyleOpen:true})}/></div>
+        {panel==='notes'&&!captionStyleOpen&&<div className="ml-auto flex items-center"><Button disabled={!duration} onClick={addNoteAtPlayhead}><Flag size={14}/>{f('Add note')}</Button></div>}
+        <div style={{display:captionStyleOpen||panel==='notes'?'none':undefined}} className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
           {deletedCount > 0 && (
             <span className="rounded-md bg-red-50 px-2 py-0.5 text-[9px] font-medium text-red-600 line-clamp-1 line-through dark:bg-red-950/40 dark:text-red-400">
               {t(
@@ -439,20 +530,23 @@ export default function TranscriptPanel() {
             {id:'visibility',group:f('Visibility'),label:f('Hide marked words'),icon:<EyeOff size={14}/>,checked:!showDeleted,run:toggleShowDeleted},
             ...(['clips','speakers','continuous'] as const).map(mode=>({id:mode,group:f('Text layout'),label:f(mode==='clips'?'By clip':mode==='speakers'?'By speaker':'Continuous text'),icon:<Eye size={14}/>,checked:view===mode,radio:true,run:()=>useEditorStore.getState().setTranscriptView(mode)})),
             {id:'correct',group:f('Text editing'),label:f('Correct text'),icon:<Pencil size={14}/>,disabled:status!=='ready'||!selectedWordIds.length,run:()=>beginCorrection(selectedWordIds)},
-            {id:'realign',group:f('Text editing'),label:f('Realign selected text'),icon:<RotateCcw size={14}/>,disabled:status!=='ready'||!selectedWordIds.length||!useEditorStore.getState().projectId||['running','preparing'].includes(useEditorStore.getState().jobState??''),run:contextRun(()=>{const state=useEditorStore.getState();setRealignment({selection:alignmentSelection(words,selectedWordIds,blocks),projectId:state.projectId!});})},
+            {id:'realign',group:f('Text editing'),label:f('Realign selected text'),icon:<RotateCcw size={14}/>,disabled:status!=='ready'||!selectedWordIds.length||!useEditorStore.getState().projectId||['running','preparing'].includes(useEditorStore.getState().jobState??''),run:contextRun(()=>{const state=useEditorStore.getState();setRealignment({selection:alignmentSelection(words,selectedWordIds,blocks),projectId:state.projectId!,versionId:state.activeVersionId??'original'});})},
             {id:'import',group:t('common.import'),label:t('common.import'),icon:<ArrowUpFromLine size={14}/>,disabled:!['ready','error','transcribing'].includes(status),run:()=>importInputRef.current?.click()},
           ]}/>
         </div>
       </div>
 
-      {panel==='markers'&&<MarkersPanel/>}
+      {captionStyleOpen&&<CaptionStylePanel/>}
+      
+      {panel==='notes'&&<div role="tabpanel" id={`${panelId}-panel-notes`} aria-labelledby={`${panelId}-tab-notes`} className="min-h-0 flex flex-1 flex-col" style={{display:captionStyleOpen?'none':undefined}}><NotesPanel/></div>}
       <div
-        style={{display:panel==='markers'?'none':undefined}}
+        style={{display:captionStyleOpen||panel==='notes'?'none':undefined}}
+        role="tabpanel" id={`${panelId}-panel-transcript`} aria-labelledby={`${panelId}-tab-transcript`}
         ref={scrollRef}
         onMouseDownCapture={event=>{if(event.button!==0)return;const word=(event.target as HTMLElement).closest<HTMLElement>('[data-wid]');if(word){dragAnchorRef.current=Number(word.dataset.wid);setDragAnchor(dragAnchorRef.current);}}}
-        className="scrollbar-none relative min-h-0 flex-1 overflow-y-auto pt-10 scroll-pt-10"
+        className="scrollbar-none relative min-h-0 flex-1 overflow-y-auto"
       >
-        <div ref={containerRef} className="relative mx-auto max-w-2xl px-4 py-6 sm:px-8 sm:py-8">
+        <div ref={containerRef} className="relative w-full px-4 py-6 sm:px-8 sm:py-8">
           {busy && (
             <div className="flex flex-col items-start gap-4">
               <div className="w-full bg-zinc-50 p-2 dark:bg-zinc-800/60">
@@ -505,8 +599,14 @@ export default function TranscriptPanel() {
                 if (visible.length === 0 && view!=='clips') return null;
                 // First turn in the full word list has no previous speaker to borrow from.
                 const canMove = turn.sourceStart !== words[0]?.id;
+                const runs=phraseRuns(visible,phraseByWord);
+                const renderHeader=(title:React.ReactNode,actions?:React.ReactNode)=><EntryHeading
+                  number={<button type="button" onClick={()=>{useEditorStore.getState().selectWordRange(turn.sourceWordIds);if(turn.block?.clipIndex!==undefined)useEditorStore.getState().setSelectedClipIndex(turn.block.clipIndex);}}>{turn.sequence}</button>}
+                  title={title}
+                  time={turn.block&&<button type="button" onClick={()=>useEditorStore.getState().seekTo(turn.block!.start)}>{sourceTime(turn.block.start)} – {sourceTime(turn.block.end)}</button>}
+                  actions={<>{!turn.block?.words.length&&turn.block&&lookupDecision(turn.block.start,turn.block.end)&&<Button variant="icon" title={f('Agent decision')} aria-label={f('Agent decision')} onClick={()=>openAgentDecision(lookupDecision(turn.block!.start,turn.block!.end)!.id)}><Sparkles size={13}/></Button>}{turn.block?.splitId!==undefined&&<Button variant="icon" title={f('Join clips')} aria-label={f('Join clips')} onClick={()=>removeSceneBoundary(turn.block!.splitId!)}><Merge size={13}/></Button>}{actions}</>}/>;
                 return (
-                  <div key={virtualRow.key} ref={virtualizer.measureElement} data-index={virtualRow.index} className={view==='continuous'?'pb-0':'pb-7'} style={{position:"absolute",top:0,left:0,width:"100%",transform:`translateY(${virtualRow.start-72}px)`}}>
+                  <div key={virtualRow.key} ref={virtualizer.measureElement} data-index={virtualRow.index} className={`transcript-entry ${view==='continuous'?'pb-0':'pb-7'}`} style={{position:"absolute",top:0,left:0,width:"100%",transform:`translateY(${virtualRow.start-32}px)`}}>
                     {view==='speakers'&&turn.first&&<>                    <SpeakerLabel
                       speakerId={turn.speaker}
                       turnWordIds={turn.sourceWordIds}
@@ -514,15 +614,14 @@ export default function TranscriptPanel() {
                       canMove={canMove}
                     />
 </>}
-                    {view==='clips'&&turn.first&&turn.block&&<div className="mb-2 flex items-center gap-2 text-xs text-zinc-500">
-                      {turn.block.kind==='deleted'?<span className="text-red-500">{f('Marked for deletion')} · {intervalDuration(turn.block.end-turn.block.start,f('s'))}{!showDeleted&&hiddenSelectionCount(turn.sourceWordIds,selectedIds,cutOutIds)>0&&<span role="status" className="ml-2 text-zinc-500">{f('Hidden selected words: {count}',{count:hiddenSelectionCount(turn.sourceWordIds,selectedIds,cutOutIds)})}</span>}</span>:<>
-                        <button onClick={()=>{useEditorStore.getState().selectWordRange(turn.sourceWordIds);useEditorStore.getState().setSelectedClipIndex(turn.block!.clipIndex!);}}>{(turn.block.clipIndex??0)+1}</button><span aria-hidden>·</span>
-                        <ClipNameInput onMark={()=>useEditorStore.getState().cutRanges([{start:turn.block!.start,end:turn.block!.end}])} label={f('Clip name')} fallback={f('Clip {number}',{number:(turn.block.clipIndex??0)+1})} value={turn.block.name??''} onCommit={name=>useEditorStore.getState().renameClip((turn.block!.start+turn.block!.end)/2,name)}/>
-                        {turn.block.splitId!==undefined&&<button title={f('Join clips')} onClick={()=>removeSceneBoundary(turn.block!.splitId!)}><Merge size={13}/></button>}
-                      </>}
+                    {view==='clips'&&turn.first&&turn.block&&<div className={!turn.block.words.length?`-mx-4 px-4 py-2 sm:-mx-8 sm:px-8 ${turn.block.kind==='deleted'?'bg-red-50 dark:bg-red-950/40':lookupDecision(turn.block.start,turn.block.end)?.kind==='review'?'bg-amber-50 dark:bg-amber-950/40':''}`:undefined}>
+                      {!turn.block.words.length?renderHeader(f(hasSourceSpeech(turn.block.start,turn.block.end)?'No transcript text':'No speech')):turn.block.kind==='deleted'?renderHeader(f('Marked for deletion')):
+                        <ClipNameInput render={renderHeader} onMark={()=>useEditorStore.getState().cutRanges([{start:turn.block!.start,end:turn.block!.end}])} label={f('Clip name')} fallback={f('Clip {number}',{number:turn.sequence})} value={turn.block.name??''} onCommit={name=>useEditorStore.getState().renameClip((turn.block!.start+turn.block!.end)/2,name)}/>}
+
+                      {!showDeleted&&hiddenSelectionCount(turn.sourceWordIds,selectedIds,cutOutIds)>0&&<span role="status" className="text-xs text-zinc-500">{f('Hidden selected words: {count}',{count:hiddenSelectionCount(turn.sourceWordIds,selectedIds,cutOutIds)})}</span>}
                     </div>}
                     <p className="select-text text-[15px] leading-8">
-                      {visible.map((w) => {
+                      {runs.map((run,runIndex)=><span key={run[0].id} className={(phraseByWord.get(run[0].id)?.length??0)>1?"transcript-phrase":undefined}>{run.map((w,wordIndex) => {
                         if(correcting?.ids.includes(w.id))return w.id===correcting.ids[0]?<input key={w.id} data-correction-input aria-label={f('Correct text')} autoFocus value={correctText} onChange={e=>setCorrectText(e.target.value)} onKeyDown={e=>{e.stopPropagation();if(isCompositionKey(e.nativeEvent))return;if(e.key==='Enter'){e.preventDefault();applyCorrection();}if(e.key==='Escape'){e.preventDefault();closeCorrect();}}} onBlur={applyCorrection} style={{width:`${Math.max(8,Math.min(65,correctText.length+2))}ch`}} className="max-w-full rounded border border-blue-500 bg-white px-1 text-[15px] leading-8 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100"/>:null;
                         const split = splitBeforeWordId.get(w.id);
                         return (
@@ -532,6 +631,8 @@ export default function TranscriptPanel() {
                             )}
                             <WordSpan
                               word={w}
+                              decision={decisionByWord.get(w.id)}
+                              decisionEnd={decisionByWord.get(w.id)?.id!==decisionByWord.get((run[wordIndex+1]??runs[runIndex+1]?.[0])?.id)?.id}
                               partial={turn.block?.partialIds.includes(w.id)}
                               cutOut={cutOutIds.has(w.id)}
                               active={w.id === activeWordId}
@@ -542,7 +643,7 @@ export default function TranscriptPanel() {
                             />
                           </React.Fragment>
                         );
-                      })}
+                      })}</span>)}
                     </p>
                   </div>
                 );
@@ -600,8 +701,8 @@ export default function TranscriptPanel() {
         </div>
       </div>
       {/* Gradient overlay — must match the transcript panel surface */}
-      <div className="absolute z-10 pointer-events-none inset-x-0 bottom-0 w-full h-20 bg-gradient-to-t from-white to-transparent dark:from-zinc-900" />
-      {showFollowControl && (
+      {panel==='transcript'&&!captionStyleOpen&&<div className="absolute z-10 pointer-events-none inset-x-0 bottom-0 w-full h-20 bg-gradient-to-t from-white to-transparent dark:from-zinc-900" />}
+      {panel==='transcript'&&!captionStyleOpen&&showFollowControl && (
         <button
           type="button"
           onClick={resumeFollowPlayhead}
@@ -620,17 +721,17 @@ export default function TranscriptPanel() {
         ...selectionCleanupActions(f),
         {id:'restore',label:f('Unmark for deletion'),icon:<RotateCcw size={13}/>,disabled:!selectedWordIds.some(id=>cutOutIds.has(id)),run:()=>restoreWords(selectedWordIds)},
         {id:'correct',label:t('transcript.correct'),icon:<Pencil size={13}/>,disabled:status!=='ready',run:()=>beginCorrection(selectedWordIds)},
-        {id:'realign',label:f('Realign selected text'),icon:<RotateCcw size={13}/>,disabled:status!=='ready'||!useEditorStore.getState().projectId||['running','preparing'].includes(useEditorStore.getState().jobState??''),run:contextRun(()=>{const state=useEditorStore.getState();setRealignment({selection:alignmentSelection(words,selectedWordIds,blocks),projectId:state.projectId!});})},
+        {id:'realign',label:f('Realign selected text'),icon:<RotateCcw size={13}/>,disabled:status!=='ready'||!useEditorStore.getState().projectId||['running','preparing'].includes(useEditorStore.getState().jobState??''),run:contextRun(()=>{const state=useEditorStore.getState();setRealignment({selection:alignmentSelection(words,selectedWordIds,blocks),projectId:state.projectId!,versionId:state.activeVersionId??'original'});})},
         {id:'split',label:f('Split clip'),icon:<Merge size={13}/>,shortcut:'Enter',disabled:status!=='ready',run:()=>{useEditorStore.getState().splitBeforeSelection();}},
         {id:'group',label:f('Group into phrase'),icon:<Merge size={13}/>,disabled:selectedWordIds.length<2,run:contextRun(()=>useEditorStore.getState().groupSelectedPhrase())},
         {id:'ungroup',label:f('Ungroup'),icon:<Merge size={13}/>,run:()=>useEditorStore.getState().ungroupSelectedPhrase()},
       ]}/>}
       {realignment&&<RealignSelection {...realignment} onClose={()=>{setRealignment(null);containerRef.current?.closest<HTMLElement>('[data-transcript-editor]')?.focus({preventScroll:true});}}/>}
-      <TranscriptScrollIndicator
+      {panel==='transcript'&&!captionStyleOpen&&<TranscriptScrollIndicator
         scrollRef={scrollRef}
         contentRef={containerRef}
         onUserScroll={markUserScrollGesture}
-      />
+      />}
     </section>
   );
 }

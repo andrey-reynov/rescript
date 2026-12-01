@@ -41,6 +41,11 @@ function projectSource(row: {
 }
 
 export interface ProjectRecord extends ProjectMeta {
+  activeVersionId?: string;
+  agentInstructions?: import("./agent-handoff").AgentInstructions;
+  agentResponseNotes?: string;
+  decisionFeedback?: import("./types").DecisionFeedbackLedger;
+  captionSettings?: import("./captions").CaptionSettings;
   words: Word[];
   phrases?: import("./transcript-schema").PhraseGroup[];
   markers?: import("./types").ProjectMarker[];
@@ -189,7 +194,7 @@ export async function getProject(id: string): Promise<ProjectRecord | null> {
       mediaUrl = await desktop.media(id);
     }
     const media:ReferencedMedia={url:mediaUrl,name:doc.media.name,size:doc.media.size,type:'',lastModified:doc.media.modifiedAt};
-    return {...doc.data, id:doc.id, createdAt:doc.createdAt, updatedAt:doc.updatedAt,
+    return {...doc.data, activeVersionId:doc.activeVersionId ?? "original", id:doc.id, createdAt:doc.createdAt, updatedAt:doc.updatedAt,
       filePath:doc.filePath, media, mediaName:doc.media.name,mediaType:media.type} as ProjectRecord;
   }
   return getBrowserProject(id);
@@ -216,7 +221,7 @@ export async function putProject(input: ProjectWrite): Promise<string> {
     void _type;
     const id = input.id ?? crypto.randomUUID();
     const payload = {...fields, id} as import("../electron/project-files").ProjectData;
-    if (input.id) await desktop.save(id,payload);
+    if (input.id) await desktop.save(id,payload,input.activeVersionId);
     else await desktop.create(payload,media as File);
     window.dispatchEvent(new Event("rescript:projects-changed"));
     return id;
@@ -246,10 +251,10 @@ export async function putProject(input: ProjectWrite): Promise<string> {
       : DEFAULT_TRANSCRIPT_LANGUAGE,
     transcriptImportId: input.transcriptImportId,
     words: input.words,
-    markers:input.markers??[],phrases:input.phrases??[],clipNames:input.clipNames??[],transcriptView:input.transcriptView??"clips",
+    agentInstructions:input.agentInstructions,agentResponseNotes:input.agentResponseNotes,decisionFeedback:input.decisionFeedback??{},markers:input.markers??[],phrases:input.phrases??[],clipNames:input.clipNames??[],transcriptView:input.transcriptView??"clips",
     showDeleted: input.showDeleted,
     skipDeletions: input.skipDeletions ?? true,
-    silenceSettings:input.silenceSettings,
+    silenceSettings:input.silenceSettings,captionSettings:input.captionSettings,
     manualCuts: input.manualCuts ?? [],
     sceneBoundaries: input.sceneBoundaries ?? [],
     speakers: input.speakers ?? [],

@@ -1,3 +1,18 @@
+# Current update — external-agent file workflow
+
+Implementation and verification details: [Agent-File-Workflow.md](Agent-File-Workflow.md). Local build only; no publication. First handoff accepts reversible media deletion proposals, not transcript rewriting.
+
+# Plan 3 — implemented: compact markers and fixed text height
+
+Status: **implemented in 1.5.9-agent.2**, on the integration branch only. Full behavior and acceptance criteria: [Plan-3-Compact-Markers.md](Plan-3-Compact-Markers.md).
+
+- [x] Move point/region markers into the seconds/minutes ruler and remove the dedicated marker lane.
+- [x] Keep right-click Add marker; add a region marker from a selected time range through its context menu.
+- [x] Keep overlaps in one row, use translucent spans, and show compact extent/count clusters when zoomed out without merging saved annotations.
+- [x] Use one marker object that converts between a point and a region when start/end coincide or separate; preserve metadata and define locked-region conversion behavior.
+- [x] Replace adjustable text-block height with a fixed, approximately 1.5× minimum height (proposed 42 px). Remove vertical resizing and ignore old height preferences.
+- Optional region colors are deferred; timing, media edits and exports remain independent of these UI changes.
+
 # Plan 1 — completed in 1.5.7
 
 Implemented behavior and validation: [Plan-1-Editing-Update.md](Plan-1-Editing-Update.md).
@@ -43,14 +58,44 @@ Editing-tool fixes, markers and the [phrase timing/playhead revision](Phrase-Tim
 
 - [x] Replace the Zoom out, Full view and Zoom in buttons with a timeline zoom slider. Its range must include fitting the entire timeline and the existing close-up zoom levels. Support pointer dragging and keyboard adjustment, keep existing wheel zoom available, and keep the slider synchronized with the current zoom. This changes the timeline view only, not media timing or edits.
 
-# Plan 2 — following update: live captions and styling
+# Plan 2 — implemented: live captions and styling
 
-Status: planning only. Implement after Plan 1; no implementation is authorized yet.
+Status: implemented locally in 1.5.8. See the detailed document for validation and Resolve styling limits.
 
-- [ ] Display live captions from timed text blocks/groups in the video preview, synchronized with transcript edits and timeline timing.
-- [ ] Add a safe-zone guide toggle to the preview's top-right meatballs menu. Provide four adjustable margins, independent or linked by horizontal (left/right) and vertical (top/bottom) pairs.
-- [ ] Anchor captions to the bottom margin, wrap long text upward within the safe zone, and recalculate layout when text, font size, weight or other styling changes.
-- [ ] Add Caption style... to open a font editor in the Transcript/Markers panel: font family, size, bold, italic, underline, strikethrough, color, outline and shadow where supported.
-- [ ] Support optional caption burn-in for video export and editable captions/titles in timeline export where verified, with a separate caption-file fallback. Prioritize Resolve and minimize finishing work while retaining compatibility with other editors where possible.
+- [x] Display live captions from timed text blocks/groups in the video preview, synchronized with transcript edits and timeline timing.
+- [x] Add a safe-zone guide toggle to the preview's top-right meatballs menu. Provide four adjustable margins, independent or linked by horizontal (left/right) and vertical (top/bottom) pairs.
+- [x] Anchor captions to the bottom margin, wrap long text upward within the safe zone, and recalculate layout when text, font size, weight or other styling changes.
+- [x] Add Caption style... to open a font editor in the Transcript/Markers panel: font family, size, bold, italic, underline, strikethrough, color, outline and shadow where supported.
+- [x] Support optional caption burn-in for video export and editable captions/titles in timeline export where verified, with a separate caption-file fallback. Prioritize Resolve and minimize finishing work while retaining compatibility with other editors where possible.
 
 See [Subtitle-Styling-and-Resolve.md](Subtitle-Styling-and-Resolve.md) for the full Plan 2 behavior, export constraints and acceptance criteria.
+
+
+## Concept under discussion — agent-assisted editing
+
+[Agent editing workflow concept](Agent-Editing-Workflow-Concept.md) records the proposed workflow, context sources, creator guidance, review and future ideas. It is a working concept, not a finalized design or scheduled implementation plan.
+
+
+## External agent integration preview — separate branch
+
+Implemented on `feature/agent-integration` only. See [implementation and verification](Agent-Integration-Implementation.md) for the shared marker lane, protected regions, feedback, external CLI, independent drafts and provider-neutral skill. This is the first working integration of the [concept](Agent-Editing-Workflow-Concept.md); its later style-learning and reordering ideas are not part of this build.
+
+## Future roadmap — agent-assisted subtitle punctuation and text polish
+
+Status: idea recorded on 2026-10-02; deferred, not part of the first file-based agent editing workflow and not authorization to implement now.
+
+- [ ] First workflow scope: the external agent proposes reversible media deletion marks for words, utterances or time ranges. It does not rewrite the transcript or physically erase words/source media; the original text and source timings remain available for review and restoration. This scope restriction does not remove existing manual text-editing capabilities.
+- [ ] Later, allow the agent to improve subtitle punctuation, capitalization and sentence formatting so captions read naturally and are polished in the source language. Preserve the speaker's intended meaning; broader literary rewriting needs a separately agreed scope.
+- [ ] Treat these as reviewable text corrections, independent of media deletion marks. Preserve word/source timing associations, phrase groups and audio/video synchronization; punctuation changes must not create cuts or retime media. Keep original text recoverable.
+
+Related working concept: [Agent-assisted editing workflow](Agent-Editing-Workflow-Concept.md). Detailed behavior and acceptance criteria will be discussed in a future update.
+
+## Agent workflow — visual context
+
+- [x] Folder handoff with indexed source-time JPEGs, labelled overview sheets, and provider-neutral START_HERE instructions.
+- [x] Frame frequency/resolution/coverage, optional protected previews, sampled size estimate, progress and resumable preparation.
+- [x] Existing independent draft import and strict protection retained.
+- [ ] Later: audio/video excerpts and environmental sound evidence.
+- [ ] Later: subtitle punctuation and text polish, separately from media-cut proposals.
+
+See [Agent File Workflow](Agent-File-Workflow.md#visual-context-export--159-agent5) for behavior and limitations.

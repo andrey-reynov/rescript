@@ -1,5 +1,6 @@
 "use client";
 
+import CaptionPreview from './CaptionPreview';
 import { useCallback, useEffect, useRef } from "react";
 import { useEditorStore } from "@/lib/store";
 import { cutRangeAt, PLAYHEAD_EPSILON_S } from "@/lib/edits";
@@ -86,7 +87,7 @@ export default function MediaPreview() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-zinc-50/70 p-3 sm:p-4 dark:bg-zinc-950/70">
-      <div className="flex min-h-0 flex-1 items-center justify-center">
+      <div className="relative flex min-h-0 flex-1 items-center justify-center">
         <video
           ref={refCb}
           src={mediaUrl}
@@ -97,6 +98,7 @@ export default function MediaPreview() {
           onPause={() => setPlaying(false)}
           className="max-h-full max-w-full cursor-pointer rounded-sm bg-black shadow-lg shadow-zinc-900/10 dark:shadow-black/40"
         />
+        <CaptionPreview/>
       </div>
     </div>
   );

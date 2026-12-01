@@ -18,7 +18,7 @@ async function main(){
   const data:ProjectData={id,name:'test',mediaKind:'audio',duration:125,source:'base',transcriptLanguage:'en',words:[word(0,5,6),word(1,11,12),word(2,80,81)],manualCuts:[{id:1,start:90,end:95}],showDeleted:true};
   await projects.create(data,await sourceReference(media));const jobs=new TranscriptionJobs(projects);
   await jobs.start(id,'base','en',false);await jobs.beginAudio(id);await jobs.appendAudio(id,new Uint8Array(125*16000*4));
-  const prepared=await jobs.audioReady(id,{bucketSize:16000,sampleCount:125*16000,min:[],max:[]});assert.equal(prepared.status,'complete');assert.equal(prepared.total,0);
+  const prepared=await jobs.audioReady(id,{bucketSize:16000,sampleCount:125*16000,min:Array(125).fill(0),max:Array(125).fill(0)});assert.equal(prepared.status,'complete');assert.equal(prepared.total,0);
   const beforeAlignmentRead=await jobs.read(id);
   const audio=await jobs.alignmentAudio(id,1.25,2.75);assert.equal(audio.start,1.25);assert.equal(audio.audio.length,24000);
   assert.equal(audio.fingerprint,(await projects.read(id)).media.fingerprint);assert.deepEqual(await jobs.read(id),beforeAlignmentRead,'Alignment read must not replace/resume a transcription job');

@@ -2,13 +2,13 @@ import {useSyncExternalStore} from 'react';
 export const CUSTOM_COMMANDS={snapping:'Snapping','add-marker':'Add marker','close-text-gaps':'Remove text gaps','skip-deletions':'Skip marked ranges',silence:'Silence detection','follow-playhead':'Center playhead',retranscribe:'Retranscribe','retranscribe-all':'Retranscribe all',group:'Group or ungroup',ungroup:'Ungroup',visibility:'Hide marked words',clips:'By clip',speakers:'By speaker',continuous:'Continuous text',import:'Import transcript',export:'Export',location:'Show project location',close:'Close Project',processing:'Pause or resume processing','silence-processing':'Pause or resume detection',correct:'Correct text',realign:'Realign selected text'} as const;
 export type CustomCommand=keyof typeof CUSTOM_COMMANDS;
 export type TimelinePreferences={followMode:'edge'|'center';snapping:boolean;laneHeight:number;bindings:Partial<Record<CustomCommand,string>>};
-const defaults:TimelinePreferences={followMode:'edge',snapping:true,laneHeight:36,bindings:{snapping:'N',group:'Ctrl+G'}};
+const defaults:TimelinePreferences={followMode:'edge',snapping:true,laneHeight:42,bindings:{snapping:'N',group:'Ctrl+G'}};
 const key='rescript.timeline-tools.v1';
 const read=()=>{try{return localStorage.getItem(key)??'';}catch{return '';}};
-function parse(raw:string):TimelinePreferences{try{const value=JSON.parse(raw);return {followMode:value.followMode==='center'?'center':'edge',snapping:typeof value.snapping==='boolean'?value.snapping:true,laneHeight:Math.max(28,Math.min(160,Number(value.laneHeight)||36)),bindings:{...defaults.bindings,...value.bindings}};}catch{return defaults;}}
+function parse(raw:string):TimelinePreferences{try{const value=JSON.parse(raw);return {followMode:value.followMode==='center'?'center':'edge',snapping:typeof value.snapping==='boolean'?value.snapping:true,laneHeight:42,bindings:{...defaults.bindings,...value.bindings}};}catch{return defaults;}}
 const subscribe=(fn:()=>void)=>{window.addEventListener('storage',fn);window.addEventListener('rescript:timeline-tools',fn);return()=>{window.removeEventListener('storage',fn);window.removeEventListener('rescript:timeline-tools',fn);};};
 export const getTimelinePreferences=()=>parse(read());
-export function setTimelinePreferences(patch:Partial<TimelinePreferences>){localStorage.setItem(key,JSON.stringify({...getTimelinePreferences(),...patch}));window.dispatchEvent(new Event('rescript:timeline-tools'));}
+export function setTimelinePreferences(patch:Partial<TimelinePreferences>){localStorage.setItem(key,JSON.stringify({...getTimelinePreferences(),...patch,laneHeight:42}));window.dispatchEvent(new Event('rescript:timeline-tools'));}
 export function useTimelinePreferences(){return parse(useSyncExternalStore(subscribe,read,()=>''));}
 export function eventShortcut(e:{key:string;ctrlKey:boolean;metaKey:boolean;altKey:boolean;shiftKey:boolean}){if(['Control','Shift','Alt','Meta'].includes(e.key))return '';return [e.ctrlKey?'Ctrl':'',e.metaKey?'Meta':'',e.altKey?'Alt':'',e.shiftKey?'Shift':'',e.key===' '?'Space':e.key.length===1?e.key.toUpperCase():e.key].filter(Boolean).join('+');}
 export function shortcutError(value:string,id:CustomCommand,bindings:TimelinePreferences['bindings']){

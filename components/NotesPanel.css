@@ -1,0 +1,4 @@
+.note-tools{opacity:0;pointer-events:none;transition:opacity 150ms ease}
+.note-row:hover .note-tools,.note-row:focus-within .note-tools,.note-tools:has([aria-expanded=true]){opacity:1;pointer-events:auto}
+@media(hover:none),(pointer:coarse){.note-tools{opacity:1;pointer-events:auto}}
+@media(prefers-reduced-motion:reduce){.note-tools{transition:none}}

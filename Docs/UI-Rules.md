@@ -1,5 +1,9 @@
 # UI rules
 
+## Caption controls (Plan 2)
+
+Use the shared Preview options action menu and regular buttons for caption styling. Keep safe-zone guide visibility separate from caption visibility. Font controls belong in the Transcript/Markers panel, with a return action that restores the prior view. Margin fields use frame percentages; font/effect sizes use 1080p-relative units. Export must identify editable Text titles versus SRT fallback and explain styling losses before the user exports.
+
 ## Selection dropdowns
 
 Use `components/Dropdown.tsx` for value selection, not native select elements or a new custom popup. The closed control and popup fill the available container width. Keep the caption above the control; use the shared rounded border, spacing, colors, hover/focus, and disabled states. Options can include icons, small descriptions, and right-aligned metadata or real shortcut badges. Keyboard navigation, Escape, and focus return must work.
@@ -43,7 +47,7 @@ Command menus use content width, bounded at 24rem or 90% of the viewport, with a
 
 The timeline top edge resizes the text lane: drag upward to enlarge it, downward to reduce it. Keep the divider subtle until hovered/focused. Grouped text shows the same edge controls as words. Ctrl+G defaults to the contextual Group/Ungroup command; custom bindings remain configurable. Remove text gaps extends selected text only, never creates media cuts.
 
-Use the panel dropdown to switch between Transcript and Markers. Marker rows show number, source time, editable name and description, and a regular action menu. The timeline shows a compact marker glyph with a name tooltip. Markers are source-time bookmarks, independent of transcript word IDs and speaker labels.
+Use the panel tabs to switch between Transcript, Markers and AI; keep Caption style in its separate dropdown. Marker rows show number, source time, editable name and description, and a regular action menu. The timeline shows a compact marker glyph with a name tooltip. Markers are source-time bookmarks, independent of transcript word IDs and speaker labels.
 
 Silence detection is marked Experimental in its dialog and timeline menu. Show detected regions is a checkmark toggle in the timeline menu and the same saved preference as the dialog checkbox. Hiding overlays retains analysis and media edits; the command can be assigned a custom shortcut.
 
@@ -55,3 +59,72 @@ Follow [Phrase-Timing-and-Playhead.md](Phrase-Timing-and-Playhead.md) for curren
 ## Plan 1 revision (1.5.7)
 
 Follow [Plan-1-Editing-Update.md](Plan-1-Editing-Update.md) for the current gestures, zoom slider, grouped tools and scrollable menus. Use Mark for deletion / Unmark for deletion for reversible media exclusions and Remove from transcript for text-only removal. Clip meatballs are titled Clip options. Shared menus bound their height, reveal keyboard focus, and contain wheel scrolling; allow collision positioning on both axes. Favorite labels collapse to icons on narrower windows while keeping full accessible labels and tooltips.
+
+## Agent navigation correction (1.5.9-agent.4)
+
+Normal and agent modes share left-click seeking, ruler/playhead scrubbing, movable/resizable temporary range selection and horizontal navigation. Mode changes preserve temporary selection. Right-click opens context without seeking. Add marker and Add instruction explicitly turn the selection into an annotation; creating an instruction focuses its comment. Clicking an existing annotation seeks to its start, while dragging it does not. Manual scrolling suspends follow until Go to playhead. Keep the playhead and temporary selection at full contrast; do not place an input-blocking dimming layer over the timeline. Full Video was removed in favor of the general brief.
+
+
+## Transcript workspace tabs
+
+Transcript, Markers and AI are direct tabs in the existing panel header. Clicking a
+tab switches immediately; Left/Right and Home/End move focus and activate tabs.
+Only the remembered main tab participates in the Tab key sequence. Active tabs have
+a visible underline and selected state; labels remain localized.
+
+Caption style stays in the shared selection dropdown, outside the three-tab list.
+Opening it retains the previous main tab so Back to panel restores that view;
+clicking any main tab also closes caption styling. Existing marker/agent navigation
+events retain their behavior. This is navigation preparation only: no new selection,
+playhead or data synchronization is introduced between the three views.
+
+Keep the header outside content scrollers. Allow controls to wrap on narrow panes
+rather than overlap or clip; panels must not reserve a fixed-height overlay gap.
+Transcript content stays mounted while switching views so its scroll position and
+selection survive navigation.
+
+## Compact marker list and shared panel scrolling
+
+The Markers tab shows the marker number followed directly by its title (no dot),
+with the source time/range immediately underneath and plain description text aligned
+with the title. Keep fields hidden until **Edit marker…** in the marker menu. Editing
+uses explicit Save/Cancel; Escape cancels. Start/end edits retain the existing point,
+region and protection rules, and report invalid bounds without discarding the draft.
+The menu also retains Go to marker, lock/unlock for regions and Delete marker.
+
+Place **Add marker** at the right of the shared tabs header, where Transcript has
+its tools. Show it only while Markers is active and Caption style is closed. It adds
+a point at the current playhead. Keep decision details, annotation history and agent
+feedback accessible inline; a separate decision modal is not part of this update.
+
+Use `PanelScrollArea` for Markers, AI and Caption style. It shares the transcript's
+`ScrollIndicator` rail, thumb, hover/scroll animation and pointer dragging, while
+native wheel and keyboard scrolling continue to work. Non-transcript panels show
+scroll percentage, not fabricated media time. Only `TranscriptScrollIndicator`
+subscribes to words and supplies measured source-time anchors. Rail geometry follows
+the actual scroller and wrapped header; empty/short content does not show a rail.
+
+Validation: TypeScript and changed-file ESLint (no errors; existing TanStack Virtual
+warning), marker boundary regression tests, and isolated desktop checks for edit
+Save/Cancel, protected-region validation, shared header placement, a 300px-wide pane,
+rail click scrolling and AI/Caption style scroll feedback.
+
+
+## Transcript / Notes update (1.5.9-agent.8)
+
+[Transcript and Notes](Transcript-Notes-UI.md) and [external agent review](Notes-and-Agent-Review.md)
+supersede older panel-selector guidance above. Use two primary tabs, Transcript and
+Notes, with Caption style kept separate. Both source-time heading layouts are a
+local interface preference. Phrase groups use a shallow underline bracket, not a
+background tint. Agent cut/correction/review highlights share geometry and use red,
+green and yellow respectively; their small decision action sits outside the range.
+No color legend or agent badge is added to ordinary grouping.
+
+Notes actions appear on row hover or focus with a 150 ms fade; keep touch actions
+available and honor reduced motion. Add note belongs at the right of the shared
+header, outside the list. Reuse the shared scroll indicator in all workspace panels.
+
+The main header has a visible accent Export button after Settings and Review with
+agent. Direct export and agent handoff are distinct dialogs. Processing has its own
+progress and Pause/Resume controls, separate from the save-state label. See
+[Export workflow](Export-Workflow.md) and [prepared media reuse](Prepared-Media-Reuse.md).

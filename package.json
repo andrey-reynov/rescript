@@ -1,6 +1,6 @@
 {
   "name": "rescript",
-  "version": "1.5.7",
+  "version": "1.5.9-agent.9",
   "description": "Rescript — edit video and audio like you edit text, fully offline.",
   "private": true,
   "author": {
@@ -33,7 +33,11 @@
     "cut:patch": "npm version patch -m \"Release v%s\" && git push --follow-tags",
     "cut:minor": "npm version minor -m \"Release v%s\" && git push --follow-tags",
     "cut:major": "npm version major -m \"Release v%s\" && git push --follow-tags",
-    "notes:preview": "tsx scripts/generate-release-notes.ts HEAD \"$(git tag --sort=-v:refname | head -1)\""
+    "notes:preview": "tsx scripts/generate-release-notes.ts HEAD \"$(git tag --sort=-v:refname | head -1)\"",
+    "agent": "tsx scripts/rescript-agent.ts",
+    "test": "npm run test:versions",
+    "test:versions": "node scripts/run-tests.mjs versions",
+    "test:all": "node scripts/run-tests.mjs all"
   },
   "dependencies": {
     "@chatoctopus/timeline": "^0.3.0",
@@ -86,7 +90,8 @@
       "out/**/*",
       "package.json",
       "!electron-dist/**/*.map",
-      "!**/node_modules/**"
+      "!**/node_modules/**",
+      "skills/rescript-edit/**/*"
     ],
     "asar": true,
     "mac": {
@@ -154,6 +159,16 @@
       ],
       "category": "AudioVideo",
       "artifactName": "${productName}-linux.${ext}"
-    }
+    },
+    "extraResources": [
+      {
+        "from": "electron-dist/rescript-agent.cjs",
+        "to": "agent/rescript-agent.cjs"
+      },
+      {
+        "from": "skills/rescript-edit",
+        "to": "agent/skills/rescript-edit"
+      }
+    ]
   }
 }
