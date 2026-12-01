@@ -29,6 +29,8 @@ import { Redo2, Undo2 } from "lucide-react";
 import LogoLoader from "./LogoLoader";
 import SettingsMenu from "./SettingsMenu";
 import ExportButton from "./ExportButton";
+import AgentExportDialog, {AgentReviewButton} from "./AgentExportDialog";
+import AgentDecisionDialog from "./AgentDecisionDialog";
 
 import { isTypingTarget, isCompositionKey } from "@/lib/keyboard";
 import { en } from "@/lib/i18n/messages/en";
@@ -397,6 +399,7 @@ export default function Editor() {
             </button>
             <ProjectControls mode="menu" />
             <SettingsMenu />
+            <AgentReviewButton />
             <ExportButton />
           </TopBar>
           <EditorWorkspace />
@@ -428,6 +431,8 @@ export default function Editor() {
         />
       )}
       <ExportDialog />
+      <AgentExportDialog />
+      <AgentDecisionDialog />
     </div>
   );
 }
