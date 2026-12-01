@@ -170,7 +170,7 @@ export default function TranscriptPanel() {
   const f=useForkI18n();
   const [wordContext,setWordContext]=useState<{x:number;y:number;id:number}|null>(null);
   const [editError,setEditError]=useState('');
-  const [realignment,setRealignment]=useState<{selection:AlignmentSelection;projectId:string}|null>(null);
+  const [realignment,setRealignment]=useState<{selection:AlignmentSelection;projectId:string;versionId:string}|null>(null);
   const [timingLayout,setTimingLayout]=useTimingLayout();
   const markers=useEditorStore(s=>s.markers),manualCuts=useEditorStore(s=>s.manualCuts);
   const decisionRanges=useMemo(()=>transcriptDecisionRanges(manualCuts,markers),[manualCuts,markers]);
@@ -275,6 +275,8 @@ export default function TranscriptPanel() {
   } | null>(null);
   // Mirrors Correct / Speaker pickers so selection handlers freeze highlights.
   const freezeSelectionRef = useRef(false);
+  const correctionOwnerRef=useRef<{projectId:string|null;versionId:string}|null>(null);
+  const importGeneration=useRef(0);
 
   const {
     selection,
@@ -290,6 +292,22 @@ export default function TranscriptPanel() {
     freezeSelectionRef,
     renderRevision,
   });
+
+  // Word IDs are shared across versions; close old selection/edit UI before it can
+  // operate on identically numbered words in another timeline.
+  useEffect(()=>{
+    const pendingImport=importGeneration;
+    const reset=()=>{
+      pendingImport.current++;correctionOwnerRef.current=null;freezeSelectionRef.current=false;
+      setWordContext(null);setEditError('');setRealignment(null);setCorrecting(null);setCorrectText('');
+      setAssigningSpeaker(null);setDragAnchor(null);clearSelection();
+    };
+    const off=useEditorStore.subscribe((next,previous)=>{
+      if(next.projectId!==previous.projectId||next.activeVersionId!==previous.activeVersionId)reset();
+    });
+    window.addEventListener('rescript:version-changed',reset);
+    return()=>{pendingImport.current++;off();window.removeEventListener('rescript:version-changed',reset);};
+  },[clearSelection]);
 
   const {
     showFollowControl,
@@ -338,10 +356,16 @@ export default function TranscriptPanel() {
       ) {
         return;
       }
+      const generation=++importGeneration.current;
+      const owner=useEditorStore.getState();
       try {
         const imported = await parseTranscriptFile(file);
+        const current=useEditorStore.getState();
+        if(generation!==importGeneration.current||current.projectId!==owner.projectId||current.activeVersionId!==owner.activeVersionId)return;
+        if(current.words!==owner.words)throw Error('The transcript changed while reading the file. Import it again.');
         importWords(imported.words, imported.speakers);
       } catch (err) {
+        if(generation!==importGeneration.current)return;
         console.error(err);
         alert(
           err instanceof Error
@@ -370,6 +394,7 @@ export default function TranscriptPanel() {
     try{
       const {members}=correctionSelection(words,ids,blocks);
       freezeSelectionRef.current=true;setEditError('');
+      const owner=useEditorStore.getState();correctionOwnerRef.current={projectId:owner.projectId,versionId:owner.activeVersionId??'original'};
       setCorrecting({ids:members.map(word=>word.id)});
       setCorrectText(replacement??members.map(word=>word.text).join(' '));
       releaseToolbar();
@@ -381,7 +406,7 @@ export default function TranscriptPanel() {
   }, [selection,beginCorrection]);
 
   const closeCorrect = useCallback(() => {
-    freezeSelectionRef.current = false;
+    freezeSelectionRef.current = false;correctionOwnerRef.current=null;
     clearMarks();
     setCorrecting(null);
   }, [clearMarks]);
@@ -401,7 +426,8 @@ export default function TranscriptPanel() {
   }, [clearMarks, clearSelection]);
 
   const applyCorrection = useCallback(() => {
-    if (!correcting) return;
+    const owner=correctionOwnerRef.current,current=useEditorStore.getState();
+    if (!correcting||!owner||owner.projectId!==current.projectId||owner.versionId!==(current.activeVersionId??'original')) return;
     try{correctWords(correcting.ids, correctText);setEditError('');closeCorrect();}catch(e){setEditError(e instanceof Error?e.message:String(e));}
   }, [correcting, correctText, correctWords, closeCorrect]);
 
@@ -504,7 +530,7 @@ export default function TranscriptPanel() {
             {id:'visibility',group:f('Visibility'),label:f('Hide marked words'),icon:<EyeOff size={14}/>,checked:!showDeleted,run:toggleShowDeleted},
             ...(['clips','speakers','continuous'] as const).map(mode=>({id:mode,group:f('Text layout'),label:f(mode==='clips'?'By clip':mode==='speakers'?'By speaker':'Continuous text'),icon:<Eye size={14}/>,checked:view===mode,radio:true,run:()=>useEditorStore.getState().setTranscriptView(mode)})),
             {id:'correct',group:f('Text editing'),label:f('Correct text'),icon:<Pencil size={14}/>,disabled:status!=='ready'||!selectedWordIds.length,run:()=>beginCorrection(selectedWordIds)},
-            {id:'realign',group:f('Text editing'),label:f('Realign selected text'),icon:<RotateCcw size={14}/>,disabled:status!=='ready'||!selectedWordIds.length||!useEditorStore.getState().projectId||['running','preparing'].includes(useEditorStore.getState().jobState??''),run:contextRun(()=>{const state=useEditorStore.getState();setRealignment({selection:alignmentSelection(words,selectedWordIds,blocks),projectId:state.projectId!});})},
+            {id:'realign',group:f('Text editing'),label:f('Realign selected text'),icon:<RotateCcw size={14}/>,disabled:status!=='ready'||!selectedWordIds.length||!useEditorStore.getState().projectId||['running','preparing'].includes(useEditorStore.getState().jobState??''),run:contextRun(()=>{const state=useEditorStore.getState();setRealignment({selection:alignmentSelection(words,selectedWordIds,blocks),projectId:state.projectId!,versionId:state.activeVersionId??'original'});})},
             {id:'import',group:t('common.import'),label:t('common.import'),icon:<ArrowUpFromLine size={14}/>,disabled:!['ready','error','transcribing'].includes(status),run:()=>importInputRef.current?.click()},
           ]}/>
         </div>
@@ -695,7 +721,7 @@ export default function TranscriptPanel() {
         ...selectionCleanupActions(f),
         {id:'restore',label:f('Unmark for deletion'),icon:<RotateCcw size={13}/>,disabled:!selectedWordIds.some(id=>cutOutIds.has(id)),run:()=>restoreWords(selectedWordIds)},
         {id:'correct',label:t('transcript.correct'),icon:<Pencil size={13}/>,disabled:status!=='ready',run:()=>beginCorrection(selectedWordIds)},
-        {id:'realign',label:f('Realign selected text'),icon:<RotateCcw size={13}/>,disabled:status!=='ready'||!useEditorStore.getState().projectId||['running','preparing'].includes(useEditorStore.getState().jobState??''),run:contextRun(()=>{const state=useEditorStore.getState();setRealignment({selection:alignmentSelection(words,selectedWordIds,blocks),projectId:state.projectId!});})},
+        {id:'realign',label:f('Realign selected text'),icon:<RotateCcw size={13}/>,disabled:status!=='ready'||!useEditorStore.getState().projectId||['running','preparing'].includes(useEditorStore.getState().jobState??''),run:contextRun(()=>{const state=useEditorStore.getState();setRealignment({selection:alignmentSelection(words,selectedWordIds,blocks),projectId:state.projectId!,versionId:state.activeVersionId??'original'});})},
         {id:'split',label:f('Split clip'),icon:<Merge size={13}/>,shortcut:'Enter',disabled:status!=='ready',run:()=>{useEditorStore.getState().splitBeforeSelection();}},
         {id:'group',label:f('Group into phrase'),icon:<Merge size={13}/>,disabled:selectedWordIds.length<2,run:contextRun(()=>useEditorStore.getState().groupSelectedPhrase())},
         {id:'ungroup',label:f('Ungroup'),icon:<Merge size={13}/>,run:()=>useEditorStore.getState().ungroupSelectedPhrase()},

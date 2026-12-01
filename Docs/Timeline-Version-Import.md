@@ -19,3 +19,5 @@ Save As copies all versions and the active selection to a new project identity. 
 ## Verification
 
 `tests/project-version-imports-test.ts` covers read-only preview, snapshot isolation from newer human edits, selected-version-only export, repeated-result confirmation, multi-project compatibility, independent donor preservation, separate-project import, and immutable snapshot rejection. Existing agent proposal and exchange regression tests remain applicable.
+
+Switching versions closes transcript selection tools and cancels pending word alignment. Alignment requests carry the originating version ID, and imported transcript text is discarded if its originating version or text changed while the file was being read. This prevents shared word IDs from applying an old operation to a new edit.

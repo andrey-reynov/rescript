@@ -12,7 +12,7 @@ import Dropdown from './Dropdown';
 import {useForkI18n,useI18n} from './I18nProvider';
 import {localizeRuntimeMessage} from '@/lib/i18n';
 
-export default function RealignSelection({selection,projectId,onClose}:{selection:AlignmentSelection;projectId:string;onClose:()=>void}){
+export default function RealignSelection({selection,projectId,versionId,onClose}:{selection:AlignmentSelection;projectId:string;versionId:string;onClose:()=>void}){
  const f=useForkI18n(),{t}=useI18n();
  const initial=selection.words[0]?.language??useEditorStore.getState().transcriptLanguage;
  const [language,setLanguage]=useState(initial),[busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -21,20 +21,29 @@ export default function RealignSelection({selection,projectId,onClose}:{selectio
  const rejectPending=useRef<((error:Error)=>void)|null>(null);
  const worker=useRef<Worker|null>(null),generation=useRef(0),dialog=useRef<HTMLDivElement>(null);
  const cancel=()=>{generation.current++;rejectPending.current?.(Error('Cancelled'));rejectPending.current=null;worker.current?.terminate();worker.current=null;onClose();};
- useEffect(()=>{dialog.current?.focus();const activeGeneration=generation,activeWorker=worker,pending=rejectPending;return()=>{activeGeneration.current++;pending.current?.(Error('Cancelled'));pending.current=null;activeWorker.current?.terminate();};},[]);
+ useEffect(()=>{
+  dialog.current?.focus();
+  const activeGeneration=generation,activeWorker=worker,pending=rejectPending;
+  const invalidate=()=>{activeGeneration.current++;pending.current?.(Error('Cancelled'));pending.current=null;activeWorker.current?.terminate();activeWorker.current=null;};
+  const off=useEditorStore.subscribe((next,previous)=>{
+   if(next.projectId!==previous.projectId||next.activeVersionId!==previous.activeVersionId)invalidate();
+  });
+  return()=>{off();invalidate();};
+ },[]);
  const run=async()=>{
-  if(submitting.current||!alignModelFor(language))return;
+  const owner=useEditorStore.getState();
+  if(submitting.current||!alignModelFor(language)||owner.projectId!==projectId||(owner.activeVersionId??'original')!==versionId)return;
   submitting.current=true;dialog.current?.focus();
   const token=++generation.current;setBusy(true);setError('');setProgress({message:f('Reading audio'),value:0});
   try{
    const native=window.rescriptDesktop!;
-   const source=await native.projects.read(projectId);
+   const source=await native.projects.read(projectId,versionId);
    if(token!==generation.current)return;
    const batches=groupWordsForAlignment(selection.words,20),result:Word[]=[];
    worker.current=new Worker(new URL('../workers/transcription.worker.ts',import.meta.url),{type:'module'});
    for(let index=0;index<batches.length;index++){
     const batch=batches[index],start=Math.min(...batch.map(word=>word.start)),end=Math.max(...batch.map(word=>word.end));
-    const pcm=await native.jobs.alignmentAudio(projectId,start,end);
+    const pcm=await native.jobs.alignmentAudio(projectId,start,end,versionId);
     if(token!==generation.current)return;
     if(pcm.fingerprint!==source.media.fingerprint)throw Error('Source media changed. Run alignment again.');
     const local=batch.map(word=>({...word,start:word.start-pcm.start,end:word.end-pcm.start}));
@@ -53,9 +62,9 @@ export default function RealignSelection({selection,projectId,onClose}:{selectio
     result.push(...measured.map(word=>({...word,start:Math.max(start,word.start+pcm.start),end:Math.min(end,word.end+pcm.start)})));
    }
    if(token!==generation.current)return;
-   const latest=await native.projects.read(projectId);
+   const latest=await native.projects.read(projectId,versionId);
    if(token!==generation.current)return;
-   if(useEditorStore.getState().projectId!==projectId||latest.media.fingerprint!==source.media.fingerprint)throw Error('Source media changed. Run alignment again.');
+   if(useEditorStore.getState().projectId!==projectId||(useEditorStore.getState().activeVersionId??'original')!==versionId||latest.media.fingerprint!==source.media.fingerprint)throw Error('Source media changed. Run alignment again.');
    useEditorStore.getState().applyWordAlignment(selection,result);onClose();
   }catch(cause){if(token===generation.current)setError((cause instanceof Error?cause.message:String(cause)).replace(/^Error invoking remote method '[^']+': Error: /,''));}
   finally{if(token===generation.current){worker.current?.terminate();worker.current=null;submitting.current=false;setBusy(false);}}
