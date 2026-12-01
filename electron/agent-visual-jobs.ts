@@ -1,3 +1,4 @@
+import {activeTimelineVersionId} from '../lib/project-versions';
 import {promises as fs} from 'node:fs';
 import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
@@ -23,13 +24,14 @@ All times are ORIGINAL source seconds, never the shortened export timeline. The 
 
 ## Return
 Edit ONLY proposals and responseNotes in project.rescript-ai. Keep the snapshot, IDs and hashes unchanged. Return that single file; unchanged images need not be returned.
-Follow the package version: v1 supports cuts only; v2 additionally supports caption corrections, phrase groups and review regions. Exact proposal examples are in project.rescript-ai instructions. Review never cuts media; corrections preserve word IDs/times and require exact before text. Sound recognition is not supplied.
+Follow the package version: v1 supports cuts only; v2 and later additionally support caption corrections, phrase groups and review regions. Exact proposal examples are in project.rescript-ai instructions. Review never cuts media; corrections preserve word IDs/times and require exact before text. Sound recognition is not supplied.
 Protected footage stays protected even when its images are exported. Sparse protected-region images provide context only. Existing active deletion marks must not be restored.
-ReScript validates the returned file on the exporting computer and creates an independent draft for the creator to review, then finish in an NLE such as Resolve.
+ReScript validates the returned file on the exporting computer. The creator can add the result as an independent timeline version in the matching project or create a separate project, review it, then finish in an NLE such as Resolve.
 `;
 interface Receipt {id:string;bytes:number;hash:string;width:number;height:number}
-interface SavedJob {version:1;id:string;projectId:string;plan:VisualPlan;bundle:AgentPackage;output?:string;estimate?:VisualExportStatus['estimate'];status:VisualExportStatus['status'];message:string}
+interface SavedJob {version:1;id:string;projectId:string;timelineVersionId?:string;plan:VisualPlan;bundle:AgentPackage;output?:string;estimate?:VisualExportStatus['estimate'];status:VisualExportStatus['status'];message:string}
 const hash=(bytes:Uint8Array)=>createHash('sha256').update(bytes).digest('hex');
+const safeVersionId=(id:string)=>{if(!/^[a-zA-Z0-9-]{1,80}$/.test(id))throw Error('Invalid timeline version ID.');return id;};
 const safeId=(id:string)=>{if(!/^[a-f0-9-]{36}$/.test(id))throw Error('Invalid export project ID.');return id;};
 async function atomicBytes(file:string,bytes:Uint8Array){
   await fs.mkdir(path.dirname(file),{recursive:true});const temp=file+'.'+randomUUID()+'.tmp';
@@ -51,13 +53,14 @@ export class VisualExportJob {
   }
   private get folder(){return path.join(this.root,this.saved.id);}
   get projectId(){return this.saved.projectId;}
+  get timelineVersionId(){return this.saved.timelineVersionId??'original';}
   get source(){return this.saved.bundle.snapshot.media;}
   get status():VisualExportStatus {
     const estimating=!this.saved.estimate,sampleTotal=estimateSampleFrames(this.saved.plan).length;
     const total=estimating?sampleTotal:this.saved.plan.frames.length+this.saved.plan.sheets.length;
     const completed=estimating?this.samples.size:this.receipts.size;
     const phase=this.saved.status==='complete'?'complete':estimating?'samples':this.completedFrames<this.saved.plan.frames.length?'frames':'overviews';
-    return {projectId:this.projectId,status:this.saved.status,phase,completed,total,progress:total?Math.min(1,completed/total):1,frameCount:this.saved.plan.frames.length,sheetCount:this.saved.plan.sheets.length,estimate:this.saved.estimate,output:this.saved.output,message:this.saved.message,settings:this.saved.plan.settings};
+    return {projectId:this.projectId,versionId:this.timelineVersionId,status:this.saved.status,phase,completed,total,progress:total?Math.min(1,completed/total):1,frameCount:this.saved.plan.frames.length,sheetCount:this.saved.plan.sheets.length,estimate:this.saved.estimate,output:this.saved.output,message:this.saved.message,settings:this.saved.plan.settings};
   }
   private async save(){await atomicJson(path.join(this.folder,'job.json'),this.saved);}
   static async create(root:string,cacheFolder:string,doc:ProjectDocument,settings:VisualSettings){
@@ -65,13 +68,23 @@ export class VisualExportJob {
     if(doc.data.mediaKind!=='video')throw Error('Visual export requires a video. Use text-only export for audio.');
     const plan=planVisualExport(doc.data as VisualSource,settings),id=randomUUID(),folder=path.join(root,id);
     const bundle=await exportAgentPackage(doc,cacheFolder,path.join(folder,'project.rescript-ai'));
-    const job=new VisualExportJob(root,{version:1,id,projectId:safeId(doc.id),plan,bundle,status:'estimating',message:''});
-    await job.save();await atomicJson(path.join(root,doc.id+'.json'),{id});return job;
+    const timelineVersionId=safeVersionId(activeTimelineVersionId(doc));
+    const job=new VisualExportJob(root,{version:1,id,projectId:safeId(doc.id),timelineVersionId,plan,bundle,status:'estimating',message:''});
+    await job.save();await atomicJson(path.join(root,doc.id+'-'+timelineVersionId+'.json'),{id});return job;
   }
-  static async load(root:string,projectId:string):Promise<VisualExportJob|null>{
-    let pointer:{id:string};try{pointer=JSON.parse(await fs.readFile(path.join(root,safeId(projectId)+'.json'),'utf8'));}catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')return null;throw e;}
+  static async load(root:string,projectId:string,versionId='original'):Promise<VisualExportJob|null>{
+    safeId(projectId);safeVersionId(versionId);
+    let pointer:{id:string};
+    try{pointer=JSON.parse(await fs.readFile(path.join(root,projectId+'-'+versionId+'.json'),'utf8'));}
+    catch(e){
+      if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;
+      if(versionId!=='original')return null;
+      // Older jobs belong only to the stable migrated original version.
+      try{pointer=JSON.parse(await fs.readFile(path.join(root,projectId+'.json'),'utf8'));}
+      catch(legacyError){if((legacyError as NodeJS.ErrnoException).code==='ENOENT')return null;throw legacyError;}
+    }
     const saved:SavedJob=JSON.parse(await fs.readFile(path.join(root,safeId(pointer.id),'job.json'),'utf8'));
-    if(saved.version!==1||saved.projectId!==projectId)throw Error('Invalid saved visual export.');
+    if(saved.version!==1||saved.projectId!==projectId||(saved.timelineVersionId??'original')!==versionId)throw Error('Invalid saved visual export.');
     const job=new VisualExportJob(root,saved);
     if(['running','estimating'].includes(saved.status)){saved.status='paused';saved.message='Preparation interrupted. Resume to continue.';}
     // Verify bytes as well as presence; corrupted/incomplete assets are regenerated.

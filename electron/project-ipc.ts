@@ -48,8 +48,8 @@ export function installProjectIpc(getWindow: (event: IpcMainInvokeEvent) => Brow
     return result.canceled?null:imports.previewProjects(id,result.filePaths);
   });
   handle('commit-project-versions',(_event,id:string,token:string,entryIds:string[])=>imports.commitProjects(id,token,entryIds));
-  handle('export-ai',async(event,id:string)=>{
-    const doc=await projects.read(id);
+  handle('export-ai',async(event,id:string,versionId?:string)=>{
+    const doc=await projects.read(id,versionId);
     if(doc.data.transcriptionComplete!==true)throw Error('Finish transcription before exporting to AI.');
     const result=await dialog.showSaveDialog(getWindow(event)!,{title:desktopLiteral('Export to AI…'),defaultPath:doc.data.name.replace(/[<>:"/\\|?*]/g,'_')+'.rescript-ai',filters:[{name:'ReScript AI project',extensions:['rescript-ai']}]});
     if(result.canceled||!result.filePath)return null;

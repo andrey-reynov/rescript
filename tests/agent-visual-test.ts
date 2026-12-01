@@ -69,3 +69,31 @@ test('eight-hour sampling plan remains source-timed and groups overview tiles wi
  const sampled=plan.sheets.flatMap(s=>s.frames);assert.equal(sampled.length,2880);assert.equal(new Set(sampled).size,2880);
  assert.equal(estimateSampleFrames(plan).length,12);
 });
+
+test('visual exports resume only their own timeline version and freeze selected edits',async()=>{
+ const temp=await fs.mkdtemp(path.join(os.tmpdir(),'rescript-visual-versions-'));
+ try{
+  const cache=path.join(temp,'trusted'),root=path.join(temp,'jobs'),id=randomUUID();
+  const data={id,name:'Versioned',mediaKind:'video' as const,duration:12,source:'base',transcriptLanguage:'en',words:[],showDeleted:true,transcriptionComplete:true,manualCuts:[{id:1,start:1,end:10}]};
+  const versions=[{id:'one',name:'First',createdAt:1,updatedAt:1,revision:1,data:structuredClone(data)},{id:'two',name:'Second',createdAt:1,updatedAt:1,revision:1,data:{...structuredClone(data),manualCuts:[]}}];
+  const doc:ProjectDocument={format:'rescript-project',version:2,id,createdAt:1,updatedAt:1,revision:1,media:{path:'test.mp4',name:'test.mp4',size:1,modifiedAt:1,fingerprint:'fingerprint'},data:versions[0].data,versions,activeVersionId:'one'};
+  const first=await VisualExportJob.create(root,cache,doc,DEFAULT_VISUAL_SETTINGS);
+  const firstCount=first.status.frameCount;
+  let task;while((task=await first.next()))await first.checkpoint(task.kind==='frame'?task.frame.id:task.sheet.id,jpeg,1280,720);
+  await first.begin(temp);
+  const firstOutput=first.status.output!;
+  const frozen=JSON.parse(await fs.readFile(path.join(firstOutput,'project.rescript-ai'),'utf8'));
+  assert.equal(frozen.snapshot.data.agentExportSource.versionId,'one');
+  doc.activeVersionId='two';doc.data=versions[1].data;
+  assert.equal(await VisualExportJob.load(root,id,'two'),null,'Another version must not see the previous job');
+  const second=await VisualExportJob.create(root,cache,doc,DEFAULT_VISUAL_SETTINGS);
+  assert(second.status.frameCount>firstCount);
+  assert.equal(first.status.frameCount,firstCount);
+  assert.equal(first.timelineVersionId,'one');assert.equal(second.timelineVersionId,'two');
+  const restoredFirst=await VisualExportJob.load(root,id,'one'),restoredSecond=await VisualExportJob.load(root,id,'two');
+  assert.equal(restoredFirst?.status.output,firstOutput);assert.equal(restoredFirst?.status.versionId,'one');
+  assert.equal(restoredSecond?.status.versionId,'two');assert.equal(restoredSecond?.status.output,undefined);
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(firstOutput,'project.rescript-ai'),'utf8')).snapshot.data.manualCuts,[{id:1,start:1,end:10}]);
+  await assert.rejects(VisualExportJob.load(root,id,'../../wrong'),/Invalid timeline version/);
+ }finally{await fs.rm(temp,{recursive:true,force:true});}
+});

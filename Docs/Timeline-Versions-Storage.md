@@ -15,3 +15,5 @@ Writes are serialized and atomic at the project-file boundary. Each mutation pre
 Validation: `tests/project-versions-test.ts` covers legacy read/migration, state isolation, late saves, restart, source mismatch, independent Save As, deletion, and recovery. `tests/project-files-test.ts` covers the original project persistence and relinking behavior.
 
 The local agent CLI accepts both project formats. Inspect, transcript, validation, evidence and timeline export operate on the saved active version. A CLI-created independent draft includes only that selected timeline and records its source project/version/revision. Select and save another version in the application before requesting a different CLI view.
+
+Agent visual exports use per-version job pointers and freeze the initiating version's snapshot before sampling frames. Opening Review with agent on another version cannot resume or reveal the previous version's job. Text-only export also carries the initiating version ID through IPC. Older saved visual jobs remain available for the migrated Original version only.

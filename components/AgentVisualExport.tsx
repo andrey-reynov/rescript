@@ -10,14 +10,14 @@ import Dropdown from './Dropdown';
 import {useForkI18n} from './I18nProvider';
 const size=(bytes:number)=>bytes>=1024**3?`${(bytes/1024**3).toFixed(2)} GB`:`${(bytes/1024**2).toFixed(1)} MB`;
 export default function AgentVisualExport(){
-  const f=useForkI18n(),id=useEditorStore(s=>s.projectId);
+  const f=useForkI18n(),id=useEditorStore(s=>s.projectId),versionId=useEditorStore(s=>s.activeVersionId);
   const [includeFrames,setIncludeFrames]=useState(true),[settings,setSettings]=useState<VisualSettings>(DEFAULT_VISUAL_SETTINGS),[status,setStatus]=useState<VisualExportStatus|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
   const bridge=typeof window!=='undefined'?window.rescriptDesktop?.visualExport:undefined;
-  useEffect(()=>{if(!bridge||!id)return;let alive=true;const refresh=()=>{void bridge.read(id).then(value=>{if(alive)setStatus(value);}).catch(e=>{if(alive)setError(String(e));});};refresh();const off=bridge.onChanged(changed=>{if(changed===id)refresh();});return()=>{alive=false;off();};},[bridge,id]);
+  useEffect(()=>{if(!bridge||!id)return;let alive=true;const refresh=()=>{void bridge.read(id,versionId??undefined).then(value=>{if(alive)setStatus(value);}).catch(e=>{if(alive)setError(String(e));});};refresh();const off=bridge.onChanged(changed=>{if(changed===id)refresh();});return()=>{alive=false;off();};},[bridge,id,versionId]);
   const active=status?.status==='estimating'||status?.status==='running';
-  const run=async(action:()=>Promise<unknown>)=>{setBusy(true);setError('');setMessage('');try{await action();if(bridge&&id)setStatus(await bridge.read(id));}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setBusy(false);}};
-  const estimate=()=>run(async()=>{await flushProjectAutosave();if(!id||!bridge)throw Error('Export requires a saved desktop project.');setStatus(await bridge.estimate(id,settings));});
-  const exportText=()=>run(async()=>{await flushProjectAutosave();if(!id||!window.rescriptDesktop)throw Error('Export requires a saved desktop project.');const file=await window.rescriptDesktop.projects.exportAI(id);if(file)setMessage(f('AI package saved. Give the file to your external agent and import its returned copy here.'));});
+  const run=async(action:()=>Promise<unknown>)=>{setBusy(true);setError('');setMessage('');try{await action();if(bridge&&id)setStatus(await bridge.read(id,versionId??undefined));}catch(e){setError(e instanceof Error?e.message:String(e));}finally{setBusy(false);}};
+  const estimate=()=>run(async()=>{await flushProjectAutosave();if(!id||!bridge)throw Error('Export requires a saved desktop project.');setStatus(await bridge.estimate(id,settings,versionId??undefined));});
+  const exportText=()=>run(async()=>{await flushProjectAutosave();if(!id||!window.rescriptDesktop)throw Error('Export requires a saved desktop project.');const file=await window.rescriptDesktop.projects.exportAI(id,versionId??undefined);if(file)setMessage(f('AI package saved. Give the file to your external agent and import its returned copy here.'));});
   return <section aria-label={f('Agent export')} className="space-y-2">
     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={includeFrames} disabled={busy||active} onChange={e=>setIncludeFrames(e.target.checked)}/>{f('Include visual context')}</label>
     {includeFrames&&<>
@@ -36,9 +36,9 @@ export default function AgentVisualExport(){
       {active&&<progress aria-label={f('Visual export progress')} className="w-full" value={status.progress} max={1}/>}
       {status.message&&<p>{f(status.message)}</p>}
       <div className="flex flex-wrap gap-2">
-        {active&&<Button disabled={busy} onClick={()=>void run(()=>bridge!.pause(id!))}><Pause size={14}/>{f('Cancel preparation')}</Button>}
-        {!active&&status.status!=='complete'&&<Button disabled={busy} onClick={()=>void run(async()=>{setStatus(await bridge!.start(id!));})}><Play size={14}/>{f(status.status==='ready'?'Export folder…':'Resume saved export')}</Button>}
-        {status.output&&<Button disabled={busy} onClick={()=>void run(()=>bridge!.reveal(id!))}><FolderOpen size={14}/>{f('Show export folder')}</Button>}
+        {active&&<Button disabled={busy} onClick={()=>void run(()=>bridge!.pause(id!,versionId??undefined))}><Pause size={14}/>{f('Cancel preparation')}</Button>}
+        {!active&&status.status!=='complete'&&<Button disabled={busy} onClick={()=>void run(async()=>{setStatus(await bridge!.start(id!,versionId??undefined));})}><Play size={14}/>{f(status.status==='ready'?'Export folder…':'Resume saved export')}</Button>}
+        {status.output&&<Button disabled={busy} onClick={()=>void run(()=>bridge!.reveal(id!,versionId??undefined))}><FolderOpen size={14}/>{f('Show export folder')}</Button>}
       </div>
       {!active&&status.status!=='complete'&&<p className="text-zinc-500">{f('Resume uses the saved snapshot and settings. Estimate again to export current changes.')}</p>}
       {status.status==='complete'&&<p>{f('Give this folder to your agent. Import the returned project.rescript-ai from Project Manager.')}</p>}

@@ -13,7 +13,7 @@ export interface DesktopProjects {
   commitAIImport(token:string,options:AgentImportOptions):Promise<ProjectDocument>;
   previewProjectVersions(id:string):Promise<ProjectVersionsPreview|null>;
   commitProjectVersions(id:string,token:string,entryIds:string[]):Promise<ProjectDocument>;
-  exportAI(id:string):Promise<string|null>;
+  exportAI(id:string,versionId?:string):Promise<string|null>;
   importAI():Promise<string|null>;
   folder(): Promise<string>;
   chooseFolder(): Promise<string | null>;

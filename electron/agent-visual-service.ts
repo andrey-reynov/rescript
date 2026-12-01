@@ -1,3 +1,4 @@
+import {activeTimelineVersionId} from '../lib/project-versions';
 import {app,BrowserWindow,dialog,ipcMain,powerSaveBlocker,shell,type IpcMainInvokeEvent} from 'electron';
 import path from 'node:path';
 import type {ProjectFiles} from './project-files';
@@ -10,15 +11,16 @@ export function installVisualExportService(projects:ProjectFiles,devUrl:string|n
   let checkpoint:Promise<unknown>=Promise.resolve();
   const notify=(id:string)=>{for(const win of BrowserWindow.getAllWindows())if(win!==runner)win.webContents.send('visual-export:changed',id);};
   const loading=new Map<string,Promise<VisualExportJob|null>>();
-  const load=async(id:string)=>{
-    if(jobs.has(id))return jobs.get(id)!;
-    let pending=loading.get(id);
-    if(!pending){pending=VisualExportJob.load(root,id);loading.set(id,pending);}
+  const load=async(id:string,versionId?:string)=>{
+    const doc=await projects.read(id,versionId),selected=activeTimelineVersionId(doc),key=id+':'+selected;
+    if(jobs.has(key))return jobs.get(key)!;
+    let pending=loading.get(key);
+    if(!pending){pending=VisualExportJob.load(root,id,selected);loading.set(key,pending);}
     try{const loaded=await pending;
       // A fresh estimate may replace this job while its old receipts are loading.
-      if(loaded&&!jobs.has(id))jobs.set(id,loaded);
-      return jobs.get(id)??null;
-    }finally{if(loading.get(id)===pending)loading.delete(id);}
+      if(loaded&&!jobs.has(key))jobs.set(key,loaded);
+      return jobs.get(key)??null;
+    }finally{if(loading.get(key)===pending)loading.delete(key);}
   };
   const stop=()=>{const old=runner;runner=null;active=null;if(old&&!old.isDestroyed())old.destroy();if(blocker!==null&&powerSaveBlocker.isStarted(blocker))powerSaveBlocker.stop(blocker);blocker=null;};
   const launch=async(job:VisualExportJob)=>{
@@ -32,21 +34,21 @@ export function installVisualExportService(projects:ProjectFiles,devUrl:string|n
     notify(job.projectId);
   };
   const ui=(name:string,fn:(event:IpcMainInvokeEvent,...args:any[])=>unknown)=>ipcMain.handle('visual-export:'+name,(event,...args)=>{if(!trusted(event))throw Error('Untrusted export request.');return fn(event,...args);});
-  ui('read',async(_event,id:string)=>(await load(id))?.status??null);
-  ui('estimate',async(_event,id:string,settings:VisualSettings)=>{
+  ui('read',async(_event,id:string,versionId?:string)=>(await load(id,versionId))?.status??null);
+  ui('estimate',async(_event,id:string,settings:VisualSettings,versionId?:string)=>{
     if(starting||runner)throw Error('Pause the current frame export first.');starting=true;
-    try{await projects.mediaPath(id);const job=await VisualExportJob.create(root,cache,await projects.read(id),settings);jobs.set(id,job);try{await launch(job);}catch(e){await job.pause(String(e));notify(id);throw e;}return job.status;}finally{starting=false;}
+    try{await projects.mediaPath(id);const job=await VisualExportJob.create(root,cache,await projects.read(id,versionId),settings);jobs.set(id+':'+job.timelineVersionId,job);try{await launch(job);}catch(e){await job.pause(String(e));notify(id);throw e;}return job.status;}finally{starting=false;}
   });
-  ui('start',async(event,id:string)=>{
+  ui('start',async(event,id:string,versionId?:string)=>{
     if(starting||runner)throw Error('Pause the current frame export first.');starting=true;
-    try{const job=await load(id);if(!job)throw Error('Estimate this export first.');if(job.status.status==='complete')return job.status;
+    try{const job=await load(id,versionId);if(!job)throw Error('Estimate this export first.');if(job.status.status==='complete')return job.status;
       let parent:string|undefined;
       if(job.status.estimate&&!job.status.output){const owner=BrowserWindow.fromWebContents(event.sender)!;const result=await dialog.showOpenDialog(owner,{title:'Choose agent export folder',properties:['openDirectory','createDirectory']});if(result.canceled)return null;parent=result.filePaths[0];}
       try{await job.begin(parent);await launch(job);}catch(e){await job.pause(String(e));notify(id);throw e;}return job.status;
     }finally{starting=false;}
   });
-  ui('pause',async(_event,id:string)=>{const job=await load(id);if(!job)return;if(active===job)stop();await checkpoint.catch(()=>{});await job.pause();notify(id);});
-  ui('reveal',async(_event,id:string)=>{const folder=(await load(id))?.status.output;if(folder){const error=await shell.openPath(folder);if(error)throw Error(error);}});
+  ui('pause',async(_event,id:string,versionId?:string)=>{const job=await load(id,versionId);if(!job)return;if(active===job)stop();await checkpoint.catch(()=>{});await job.pause();notify(id);});
+  ui('reveal',async(_event,id:string,versionId?:string)=>{const folder=(await load(id,versionId))?.status.output;if(folder){const error=await shell.openPath(folder);if(error)throw Error(error);}});
   const worker=(name:string,fn:(job:VisualExportJob,...args:any[])=>unknown)=>ipcMain.handle('visual-worker:'+name,(event,...args)=>{if(!active||!runner||event.sender!==runner.webContents)throw Error('Inactive frame worker.');return fn(active,...args);});
   worker('take',async job=>{await checkpoint;const task=await job.next();notify(job.projectId);if(!task)stop();return task;});
   worker('checkpoint',(job,id:string,jpeg:Uint8Array,width:number,height:number)=>{checkpoint=job.checkpoint(id,jpeg,width,height);return checkpoint.then(()=>notify(job.projectId));});
