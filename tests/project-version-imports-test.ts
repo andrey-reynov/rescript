@@ -1,3 +1,5 @@
+import {TranscriptionJobs} from '../electron/transcription-jobs';
+import {assertProjectProcessingPaused} from '../electron/version-job-import';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {promises as fs} from 'node:fs';
@@ -56,3 +58,40 @@ test('AI new-project route remains independent and bad snapshots cannot reach co
   bundle.snapshot.data.words=[];await fs.writeFile(file,JSON.stringify(bundle));await assert.rejects(f.imports.previewAI(file),/changed the project snapshot/);
  }finally{await fs.rm(f.dir,{recursive:true,force:true});}
 });
+
+test('unfinished donor versions retain paused checkpoints independently of unregistered donor files',async()=>{
+ const f=await fixture();try{
+  const donorProjects=new ProjectFiles(path.join(f.dir,'donor-library.json'),path.join(f.dir,'donors'));
+  await f.projects.update(f.original.id,current=>({...current,duration:65}));
+  const donor=await donorProjects.create({...data('Paused draft'),duration:65,transcriptionComplete:false},f.media);
+  const jobs=new TranscriptionJobs(donorProjects);await jobs.start(donor.id,'base','en',true,donor.activeVersionId);
+  await jobs.beginAudio(donor.id);await jobs.appendAudio(donor.id,new Uint8Array(65*16000*4));
+  const job=await jobs.audioReady(donor.id,{sampleCount:65*16000,bucketSize:16000,min:Array(65).fill(0),max:Array(65).fill(0)},donor.activeVersionId);
+  await jobs.checkpoint(donor.id,job.key,(await jobs.next(donor.id,donor.activeVersionId))!,[{id:0,text:'Saved chunk',start:1,end:2,speaker:0,deleted:false}],donor.activeVersionId);
+  await jobs.setStatus(donor.id,'paused','Paused',donor.activeVersionId);
+  const file=await donorProjects.fileFor(donor.id),before=await fs.readFile(file,'utf8');
+  const preview=await f.imports.previewProjects(f.original.id,[file]);assert.equal(preview.entries[0].compatible,true);
+  // Preview owns its snapshot; later cache changes must not change imported state.
+  await fs.unlink(path.join(file+'.cache','versions',donor.activeVersionId!,'job.json'));
+  const imported=await f.imports.commitProjects(f.original.id,preview.token,[preview.entries[0].id]);
+  const targetJobs=new TranscriptionJobs(f.projects),state=await targetJobs.read(imported.id,imported.activeVersionId);
+  assert.equal(state!.versionId,imported.activeVersionId);assert.equal(state!.status,'paused');assert.equal(state!.key,job.key);assert.deepEqual(state!.completed,[0]);assert.equal((await targetJobs.words(imported.id,imported.activeVersionId))[0].text,'Saved chunk');
+  assert.equal(await fs.readFile(file,'utf8'),before);
+  assert.equal((await f.projects.list()).some(row=>row.id===donor.id),false,'Import must not register the donor');
+  const damaged=await f.imports.previewProjects(f.original.id,[file]);assert.equal(damaged.entries[0].compatible,false);assert.match(damaged.entries[0].error!,/missing or damaged checkpoints/);
+ }finally{await fs.rm(f.dir,{recursive:true,force:true});}
+});
+
+test('version changes and imports reject active processing in any sibling',async()=>{
+ const f=await fixture();try{
+  const jobs=new TranscriptionJobs(f.projects);await jobs.start(f.original.id,'base','en',true,f.original.activeVersionId);
+  await f.projects.createVersion(f.original.id,'Other');
+  await assert.rejects(assertProjectProcessingPaused(f.projects,f.original.id),/Pause processing/);
+  const donor=await f.projects.create(data('Finished donor'),f.media),preview=await f.imports.previewProjects(f.original.id,[await f.projects.fileFor(donor.id)]);
+  await assert.rejects(f.imports.commitProjects(f.original.id,preview.token,[preview.entries[0].id]),/Pause processing/);
+  await jobs.setStatus(f.original.id,'paused','Paused',f.original.activeVersionId);
+  await assertProjectProcessingPaused(f.projects,f.original.id);
+  await f.imports.commitProjects(f.original.id,preview.token,[preview.entries[0].id]);
+ }finally{await fs.rm(f.dir,{recursive:true,force:true});}
+});
+

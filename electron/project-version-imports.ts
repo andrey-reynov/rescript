@@ -1,3 +1,5 @@
+import {assertProjectProcessingPaused,snapshotVersionCheckpoints,type ImportedVersionCheckpoints} from './version-job-import';
+import {TranscriptionJobs} from './transcription-jobs';
 import {randomUUID} from 'node:crypto';
 import {promises as fs} from 'node:fs';
 import path from 'node:path';
@@ -15,7 +17,7 @@ const duplicate=(doc:ProjectDocument,imported:ValidatedAgentImport)=>getProjectV
   const source=v.data.agentDraftSource as {packageId?:string;resultHash?:string}|undefined;
   return (v.origin?.packageId===imported.packageId&&v.origin.resultHash===imported.resultHash)||(source?.packageId===imported.packageId&&source.resultHash===imported.resultHash);
 });
-type Donor={id:string;name:string;doc:ProjectDocument;data:ProjectDocument['data'];versionId:string;revision:number};
+type Donor={file:string;checkpoints:ImportedVersionCheckpoints|null;id:string;name:string;doc:ProjectDocument;data:ProjectDocument['data'];versionId:string;revision:number};
 /** Preview tokens retain validated bytes in the main process; the renderer never submits file paths or editorial data. */
 export class ProjectVersionImports {
   private ai=new Map<string,ValidatedAgentImport>();
@@ -35,6 +37,7 @@ export class ProjectVersionImports {
     const imported=this.ai.get(token);if(!imported)throw Error('Import preview expired. Choose the file again.');
     let result:ProjectDocument;
     if(options.projectId){
+      await assertProjectProcessingPaused(this.projects,options.projectId);
       const target=await this.projects.read(options.projectId);
       if(!compatible(target,imported.doc))throw Error('This project uses different source media or duration.');
       if(duplicate(target,imported)&&options.allowRepeat!==true)throw Error('This agent result is already imported. Confirm adding another version.');
@@ -58,8 +61,11 @@ export class ProjectVersionImports {
         for(const v of versions){
           validateAgentProjectMetadata(v.data);
           const id=randomUUID(),name=versionName(versions.length===1?doc.data.name:`${doc.data.name} — ${v.name}`),matches=compatible(target,doc);
-          entries.push({id,name,sourceProjectName:doc.data.name,compatible:matches,...(!matches?{error:'Different source media or duration.'}:{})});
-          if(matches)items.push({id,name,doc,data:structuredClone(v.data),versionId:v.id,revision:v.revision});
+          try{
+            const checkpoints=matches?await snapshotVersionCheckpoints(file,doc,v.id):null;
+            entries.push({id,name,sourceProjectName:doc.data.name,compatible:matches,...(!matches?{error:'Different source media or duration.'}:{})});
+            if(matches)items.push({file,checkpoints,id,name,doc,data:structuredClone(v.data),versionId:v.id,revision:v.revision});
+          }catch(error){entries.push({id,name,sourceProjectName:doc.data.name,compatible:false,error:error instanceof Error?error.message:'Cannot read processing checkpoints.'});}
         }
       }catch(error){entries.push({id:randomUUID(),name:path.basename(file),sourceProjectName:path.basename(file),compatible:false,error:error instanceof Error?error.message:'Cannot read project.'});}
     }
@@ -69,8 +75,19 @@ export class ProjectVersionImports {
     const preview=this.donors.get(token);if(!preview||preview.projectId!==projectId)throw Error('Import preview expired. Choose the files again.');
     if(!Array.isArray(entryIds)||entryIds.length===0||new Set(entryIds).size!==entryIds.length)throw Error('Select at least one valid version.');
     const items=entryIds.map(id=>{const item=preview.items.find(row=>row.id===id);if(!item)throw Error('Invalid or incompatible project version.');return item;});
+    await assertProjectProcessingPaused(this.projects,projectId);
     const target=await this.projects.read(projectId);if(items.some(item=>!compatible(target,item.doc)))throw Error('The target source changed. Preview the import again.');
     const result=await this.projects.addVersions(projectId,items.map(item=>({name:item.name,data:structuredClone(item.data),origin:{kind:'project' as const,projectId:item.doc.id,versionId:item.versionId,revision:item.revision}})),items[0].doc.media,items[0].doc.data.duration);
+    const oldIds=new Set(getProjectVersions(target).map(version=>version.id));
+    const added=getProjectVersions(result).filter(version=>!oldIds.has(version.id));
+    try{
+      const jobs=new TranscriptionJobs(this.projects);
+      for(let index=0;index<items.length;index++)if(items[index].checkpoints)await jobs.importVersionCheckpoints(projectId,added[index].id,items[index].checkpoints!);
+    }catch(error){
+      await this.projects.selectVersion(projectId,target.activeVersionId??'original');
+      for(const version of added)await this.projects.deleteVersion(projectId,version.id);
+      throw error;
+    }
     this.donors.delete(token);return result;
   }
 }

@@ -118,6 +118,14 @@ export class TranscriptionJobs {
     cloned.completed=await this.completed(cloned);
     return this.write(cloned);
   }
+  importVersionCheckpoints(id:string,versionId:string,snapshot:import('./version-job-import').ImportedVersionCheckpoints):Promise<JobState>{return this.serial(async()=>{
+    const doc=await this.projects.read(id,versionId);
+    if(doc.media.fingerprint!==snapshot.job.sourceFingerprint)throw Error('Imported checkpoints use different source media.');
+    const job:JobState={...snapshot.job,projectId:id,versionId,legacyResults:false};
+    const directory=await this.resultDirectory(job);await fs.mkdir(directory,{recursive:true});
+    for(const chunk of snapshot.chunks)await atomicJson(path.join(directory,chunk.index+'.json'),{key:job.key,words:chunk.words});
+    job.completed=await this.completed(job);return this.write(job);
+  });}
   forkVersion(id:string,sourceVersionId:string,destinationVersionId:string):Promise<JobState|null>{return this.serial(async()=>{
     if(sourceVersionId===destinationVersionId)throw Error('Choose a different timeline version.');
     await this.projects.read(id,destinationVersionId);

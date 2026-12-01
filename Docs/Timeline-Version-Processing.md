@@ -13,3 +13,9 @@ Legacy `project.rescript.job.json` manifests remain readable only for the migrat
 - `tests/timeline-version-jobs-test.ts`: isolated checkpoints, independent clone completion, Save As of all versions, legacy ownership, shared audio and deleted-owner rejection.
 - `tests/job-service-lifecycle-test.ts`: a worker publishes into its original version after selection changes, plus deleted-project and worker-failure recovery.
 - Existing preparation, range transcription and prepared-media reuse tests cover bounded audio handling and restart behavior.
+
+## Importing unfinished versions
+
+Project-version import previews capture paused donor checkpoints in memory alongside editorial data. The donor does not need to be registered in the current library and is never modified. Completed batches are written under the new version ID before the import finishes; if checkpoint installation fails, the newly added versions are removed and the previous selection is restored.
+
+An explicitly unfinished donor with missing or damaged checkpoint files is unavailable in the preview with instructions to reopen and resume the source project. Active donor processing must be paused first. Completed versions do not need donor job files. Target-side version changes and imports also reject running/preparing jobs in any sibling version, including a nonselected owner.
