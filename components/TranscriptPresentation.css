@@ -10,5 +10,9 @@
 .transcript-decision-range{position:relative;display:inline;padding:2px 0;border-radius:3px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 .transcript-decision-origin{position:relative;display:inline-block;width:19px;height:1em;vertical-align:baseline}
 .transcript-decision-origin>button{position:absolute;inset-inline-start:0;bottom:8px;width:19px;height:20px;min-height:20px;padding:2px}
+.transcript-entry .entry-actions{opacity:0;transition:opacity 150ms}
+.transcript-entry:hover .entry-actions,.transcript-entry:focus-within .entry-actions,.transcript-entry .entry-actions:has([aria-expanded=true]){opacity:1}
+@media(pointer:coarse){.transcript-entry .entry-actions{opacity:1}}
+@media(prefers-reduced-motion:reduce){.transcript-entry .entry-actions{transition:none}}
 @container entry-heading (max-width:520px){.entry-heading[data-timing-layout=right]{grid-template-columns:14px minmax(0,1fr) auto}.entry-heading[data-timing-layout=right] .entry-time{grid-column:2;grid-row:2;margin:0;white-space:normal}.entry-heading[data-timing-layout=right] .entry-actions{grid-column:3;grid-row:1/3}}
 @media(pointer:coarse){.transcript-decision-origin{width:28px}.transcript-decision-origin>button{width:28px;height:28px;bottom:5px}}
