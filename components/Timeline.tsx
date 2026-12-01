@@ -2,7 +2,7 @@
 import TimelineWordLane from './TimelineWordLane';
 import type {TimelineWord} from '@/lib/timeline-word-rendering';
 import AgentTimeline from './AgentTimeline';
-import {addAgentHint} from './AgentPanel';
+import {addNote} from './notes-navigation';
 import MarkerLane from './MarkerLane';
 import SilenceControls from './SilenceControls';
 import {playheadScroll,stickySnap,useTimelinePreferences,setTimelinePreferences} from '@/lib/timeline-tools';
@@ -126,7 +126,6 @@ export default function Timeline() {
   const preferences=useTimelinePreferences();const WORDBAR_H=preferences.laneHeight;
   const [context,setContext]=useState<{x:number;y:number;time:number;wordId?:number;detection?:DetectionRange}|null>(null);
   const [contextError,setContextError]=useState('');
-  const aiMode=useEditorStore(s=>s.aiMode);
   const [timeSelection,setTimeSelection]=useState<{start:number;end:number}|null>(null);
   const acoustic=useEditorStore(s=>s.acousticAnalysis),silenceSettings=useEditorStore(s=>s.silenceSettings);
   const detected=useMemo(()=>silenceDetections(acoustic,silenceSettings).ranges,[acoustic,silenceSettings]);
@@ -187,7 +186,7 @@ export default function Timeline() {
   const fitPps = duration > 0 && width > 0 ? width / duration : 50;
   const pps = fitPps * Math.min(zoom,MAX_ZOOM);
   const totalWidth = Math.max(width, duration * pps + Math.max(96,width/2));
-  const ready = status === "ready" && duration > 0 && !aiMode;
+  const ready = status === "ready" && duration > 0;
   // Clip delete is for a clip-body click (no word selection). Clicking a word
   // also selects its clip for trim handles — don't treat that as "delete clip".
   const deleteOk =
@@ -711,10 +710,9 @@ export default function Timeline() {
     const selected=words.filter(w=>selectedWordIds.includes(w.id));
     return selected.length?{start:Math.min(...selected.map(w=>w.start)),end:Math.max(...selected.map(w=>w.end))}:{start:fallback,end:fallback};
   };
-  const createAnnotation=(kind:'marker'|'agent',fallback:number)=>{
-    const range=annotationRange(fallback),store=useEditorStore.getState();
-    if(kind==='agent'){store.setAiMode(true);addAgentHint(range.start,range.end);}
-    else {store.addMarker(range.start,range.end===range.start?undefined:range.end);useEditorStore.setState({captionStyleOpen:false});window.dispatchEvent(new Event('rescript:show-markers'));}
+  const createAnnotation=(fallback:number)=>{
+    const range=annotationRange(fallback);
+    addNote(range.start,range.end===range.start?undefined:range.end);
     setTimeSelection(null);
   };
   const contextActions:MenuAction[]=[];
@@ -806,10 +804,8 @@ export default function Timeline() {
             {group:f('Text and phrases'),id:'group',label:f('Group or ungroup'),icon:<Merge size={13}/>,disabled:!ready||selectedWordIds.length<2,run:safeAction(()=>useEditorStore.getState().toggleSelectedPhrase())},
             {group:f('Text and phrases'),id:'close-text-gaps',label:f('Remove text gaps'),icon:<Merge size={13}/>,disabled:selectedWordIds.length<2,run:()=>useEditorStore.getState().closeSelectedTextGaps()},
             {group:f('Text and phrases'),id:'ungroup',label:f('Ungroup'),icon:<SquareSplitHorizontal size={13}/>,disabled:!ready||!selectedWordIds.length,run:()=>useEditorStore.getState().ungroupSelectedPhrase()},
-            {group:f('Playback and navigation'),id:'add-marker',label:f('Add marker'),icon:<span aria-hidden>◆</span>,disabled:!duration,run:()=>createAnnotation('marker',useEditorStore.getState().currentTime)},
+            {group:f('Playback and navigation'),id:'add-marker',label:f('Add note'),icon:<span aria-hidden>◆</span>,disabled:!duration,run:()=>createAnnotation(useEditorStore.getState().currentTime)},
             {group:f('Playback and navigation'),id:'snapping',label:f('Snapping'),icon:<Magnet size={13}/>,checked:preferences.snapping,favoritable:false,run:()=>setTimelinePreferences({snapping:!preferences.snapping})},
-            {group:f('Agent'),id:'ai-mode',label:f('Instructions for agent'),icon:<span>✦</span>,checked:aiMode,favoritable:false,run:()=>{const s=useEditorStore.getState();s.setAiMode(!s.aiMode);}},
-            {group:f('Agent'),id:'ai-selection',label:f('Add instruction'),icon:<span>✦</span>,disabled:!duration,run:()=>createAnnotation('agent',useEditorStore.getState().currentTime)},
             {group:f('Playback and navigation'),id:'go-playhead',label:f('Go to playhead'),icon:<Play size={13}/>,run:()=>{followPaused.current=false;const el=scrollRef.current;if(el){const next=playheadScroll(currentTime*pps,el.scrollLeft,width,totalWidth,'center');automaticScroll.current=next;el.scrollLeft=next;}}},
             {group:f('Playback and navigation'),id:'skip-deletions',label:f('Skip marked ranges'),icon:<Play size={13}/>,checked:skipDeletions,favoritable:false,run:()=>useEditorStore.getState().toggleSkipDeletions()},
             {group:f('Playback and navigation'),id:'follow-playhead',label:f('Center playhead'),icon:<Play size={13}/>,checked:preferences.followMode==='center',favoritable:false,title:f('Off: follow at the edge with padding'),run:()=>setTimelinePreferences({followMode:preferences.followMode==='center'?'edge':'center'})},
@@ -986,7 +982,7 @@ export default function Timeline() {
           </div>
         )}
       </div>
-      {context&&<ContextMenu label={f('Timeline actions')} point={context} actions={[...contextActions,{id:'add-marker',label:f('Add marker'),icon:<span aria-hidden>◆</span>,run:()=>createAnnotation('marker',context.time)},{id:'add-instruction',label:f('Add instruction'),icon:<span>✦</span>,run:()=>createAnnotation('agent',context.time)}]} onClose={()=>setContext(null)}/>}
+      {context&&<ContextMenu label={f('Timeline actions')} point={context} actions={[...contextActions,{id:'add-marker',label:f('Add note'),icon:<span aria-hidden>◆</span>,run:()=>createAnnotation(context.time)}]} onClose={()=>setContext(null)}/>}
       {contextError&&<div role="alert" className="absolute bottom-52 right-4 z-50 rounded bg-white p-3 text-sm text-red-600 shadow dark:bg-zinc-900" onClick={()=>setContextError('')}>{f(contextError)}</div>}
     </footer>
   );

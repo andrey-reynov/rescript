@@ -281,7 +281,6 @@ export default function Editor() {
       if (isTypingTarget(e.target)) return;
       if((e.target as HTMLElement)?.closest?.('dialog,[role="dialog"],[role="menu"],[role="listbox"]'))return;
       const s = useEditorStore.getState();
-      if(s.aiMode && e.code!=="Space" && !((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="z"))return;
       const transcriptTarget=(e.target as HTMLElement)?.closest?.('[data-transcript-editor]');
       if(isCompositionKey(e))return;
       if(transcriptTarget&&s.selectedWordIds.length&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&e.key==='Enter')return;

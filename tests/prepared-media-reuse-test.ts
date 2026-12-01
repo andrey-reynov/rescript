@@ -4,6 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {ProjectFiles,sourceReference} from '../electron/project-files';
+import {exportAgentPackage,importAgentPackage} from '../electron/agent-handoff-files';
+import type {Word} from '../lib/types';
 import {TranscriptionJobs} from '../electron/transcription-jobs';
 
 async function main(){
@@ -12,7 +14,7 @@ async function main(){
     const source=path.join(root,'source.mp4');await fs.writeFile(source,'source identity');
     const projects=new ProjectFiles(path.join(root,'library.json'),path.join(root,'projects'));
     const media=await sourceReference(source),id=randomUUID();
-    const data={id,name:'Original',mediaKind:'video' as const,duration:2,source:'import' as const,transcriptLanguage:'en' as const,transcriptionComplete:true,words:[{id:1,text:'Original',start:0,end:1,speaker:0,deleted:false}],showDeleted:true};
+    const data={agentInstructions:{brief:'Correct the captions',scope:'whole' as const,hints:[]},id,name:'Original',mediaKind:'video' as const,duration:2,source:'import' as const,transcriptLanguage:'en' as const,transcriptionComplete:true,words:[{id:1,text:'Original',start:0,end:1,speaker:0,deleted:false}],showDeleted:true};
     await projects.create(data,media);
     let jobs=new TranscriptionJobs(projects);
     await jobs.start(id,'base','en',false);await jobs.beginAudio(id);
@@ -26,6 +28,17 @@ async function main(){
     assert.equal((await jobs.waveform(draftId))?.sampleCount,32000);
     await assert.rejects(fs.access(`${await projects.fileFor(draftId)}.cache/audio.f32`));
     assert.deepEqual(await fs.readFile(await projects.fileFor(id)),originalBytes,'Opening draft must not edit original');
+    const packageFile=path.join(root,'reply.rescript-ai'),handoff=path.join(root,'handoff');
+    const bundle=await exportAgentPackage(original,handoff,packageFile);
+    bundle.proposals=[{id:'caption',type:'correct',changes:[{wordId:1,before:'Original',after:'Corrected'}],reason:'Correct recognition'},{id:'review',type:'review',start:1,end:2,reason:'Check the footage'}];
+    await fs.writeFile(packageFile,JSON.stringify(bundle));
+    const returned=await importAgentPackage(packageFile,handoff);
+    const imported=await projects.create(returned.data,returned.media);
+    const importedJob=await jobs.start(imported.id,'base','en',false);
+    assert.equal(importedJob.status,'complete','Actual v2 AI import should reuse prepared media');
+    assert.equal(((await projects.read(imported.id)).data.words[0] as Word).text,'Corrected');
+    assert.equal(await jobs.audioFile(imported.id),await jobs.audioFile(id));
+    assert.equal(((await projects.read(id)).data.words[0] as Word).text,'Original');
     jobs=new TranscriptionJobs(projects);result=await jobs.start(draftId,'base','en',false);
     assert.equal(result.status,'complete','Read-only reference survives process restart');
     const aligned=await jobs.alignmentAudio(draftId,0,1);assert.equal(aligned.audio.length,16000);
