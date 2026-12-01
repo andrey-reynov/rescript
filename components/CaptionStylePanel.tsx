@@ -1,4 +1,5 @@
 "use client";
+import PanelScrollArea from "./PanelScrollArea";
 import {useEditorStore} from '@/lib/store';
 import type {CaptionSettings} from '@/lib/captions';
 import {CAPTION_FONTS,captionFontAvailable} from '@/lib/caption-render';
@@ -12,7 +13,7 @@ export default function CaptionStylePanel(){
  const margin=(key:'left'|'right'|'top'|'bottom',value:number)=>{const pair=key==='left'?'right':key==='right'?'left':key==='top'?'bottom':'top';update({[key]:value,...((key==='left'||key==='right'?s.syncH:s.syncV)?{[pair]:value}:{})});};
  const number=(key:keyof CaptionSettings,label:string,min:number,max:number,step=1,change?:(n:number)=>void)=><label className="flex items-center justify-between gap-3 text-xs" key={key}>{label}<input aria-label={label} type="number" min={min} max={max} step={step} value={s[key] as number} onFocus={()=>useEditorStore.getState().beginGesture()} onBlur={()=>useEditorStore.getState().endGesture()} onChange={e=>{if(e.target.value!=='')(change??(n=>update({[key]:n})))(Number(e.target.value));}} className="w-20 rounded-lg border border-zinc-200 bg-transparent px-2 py-1 dark:border-zinc-700"/></label>;
  const color=(key:'color'|'outlineColor'|'shadowColor'|'background',label:string)=><label className="flex items-center justify-between text-xs" key={key}>{label}<input aria-label={label} type="color" value={s[key]} onFocus={()=>useEditorStore.getState().beginGesture()} onBlur={()=>useEditorStore.getState().endGesture()} onChange={e=>update({[key]:e.target.value})} className="h-7 w-12 cursor-pointer bg-transparent"/></label>;
- return <div data-caption-style className="min-h-0 flex-1 overflow-y-auto px-4 pb-5 pt-2" onKeyDown={e=>e.stopPropagation()}>
+ return <PanelScrollArea data-caption-style className="px-4 pb-5 pt-2" onKeyDown={e=>e.stopPropagation()}>
  <Button onClick={()=>useEditorStore.setState({captionStyleOpen:false})}><ArrowLeft size={14}/>Back to panel</Button>
  <div className="mx-auto mt-3 flex max-w-lg flex-col gap-4">
  <h2 className="text-sm font-medium">Caption style</h2><p className="text-xs text-zinc-500">Captions follow timeline text groups. Sizes are relative to a 1080p frame.</p>
@@ -29,5 +30,5 @@ export default function CaptionStylePanel(){
  <label className="flex gap-2 text-xs"><input type="checkbox" checked={s.syncH} onChange={e=>update({syncH:e.target.checked,...(e.target.checked?{right:s.left}:{})})}/>Horizontal sync (left/right)</label>
  <label className="flex gap-2 text-xs"><input type="checkbox" checked={s.syncV} onChange={e=>update({syncV:e.target.checked,...(e.target.checked?{bottom:s.top}:{})})}/>Vertical sync (top/bottom)</label>
  {(['left','right','top','bottom'] as const).map(key=>number(key,`${key[0].toUpperCase()+key.slice(1)} margin (%)`,0,45,.1,n=>margin(key,n)))}
- </div></div>;
+ </div></PanelScrollArea>;
 }

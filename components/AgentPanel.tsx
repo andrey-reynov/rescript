@@ -1,4 +1,5 @@
 "use client";
+import PanelScrollArea from "./PanelScrollArea";
 import {useEffect,useRef,useState} from 'react';
 import {Plus,Sparkles,Trash2,Check,X} from 'lucide-react';
 import {useEditorStore} from '@/lib/store';
@@ -40,7 +41,7 @@ export default function AgentPanel() {
   const selectedRow=useRef<HTMLElement>(null);
   useEffect(()=>{selectedRow.current?.scrollIntoView({block:'nearest'});},[selected]);
   const proposals=[...new Map(cuts.filter(c=>c.agent).map(c=>[c.agent!.proposalId,c])).values()];
-  return <div data-ai-panel className="min-h-0 flex-1 overflow-y-auto pt-2">
+  return <PanelScrollArea data-ai-panel className="pt-2">
     <div className="space-y-3 border-b border-zinc-200 p-4 dark:border-zinc-700">
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={mode} onChange={e=>useEditorStore.getState().setAiMode(e.target.checked)}/>{f('Instructions for agent')}</label>
       <p className="text-xs text-zinc-500">{f('Select a timeline range, then choose Add instruction. Existing cuts and human markers are read-only in this mode.')}</p>
@@ -61,5 +62,5 @@ export default function AgentPanel() {
       <div className="flex gap-2"><Button disabled={c.agent!.status==='accepted'} onClick={()=>useEditorStore.getState().reviewAgentProposal(c.agent!.proposalId,'accepted')}><Check size={14}/>{f('Accept')}</Button><Button disabled={c.agent!.status==='rejected'} onClick={()=>useEditorStore.getState().reviewAgentProposal(c.agent!.proposalId,'rejected')}><X size={14}/>{f('Reject')}</Button></div>
     </article>)}
     {!proposals.length&&<p className="px-4 pb-4 text-sm text-zinc-500">{f('Import an AI project from Project Manager to review proposals.')}</p>}
-  </div>;
+  </PanelScrollArea>;
 }
