@@ -54,7 +54,7 @@ function MarkerRow({marker,number}:{marker:ProjectMarker;number:number}) {
 }
 export default function MarkersPanel() {
   const f=useForkI18n(),markers=useEditorStore(s=>s.markers),duration=useEditorStore(s=>s.duration);
-  return <div className="min-h-0 flex-1 overflow-y-auto pt-12" data-markers-panel>
+  return <div className="min-h-0 flex-1 overflow-y-auto pt-2" data-markers-panel>
     <div className="px-4"><Button disabled={!duration} onClick={()=>useEditorStore.getState().addMarker(useEditorStore.getState().currentTime)}><Flag size={14}/>{f('Add marker')}</Button></div>
     {!markers.length&&<p className="p-4 text-sm text-zinc-400">Add a point marker at the playhead, or drag in the marker lane to annotate a region.</p>}
     {markers.map((m,i)=><MarkerRow key={m.id} marker={m} number={i+1}/>)}

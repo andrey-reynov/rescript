@@ -47,7 +47,7 @@ Command menus use content width, bounded at 24rem or 90% of the viewport, with a
 
 The timeline top edge resizes the text lane: drag upward to enlarge it, downward to reduce it. Keep the divider subtle until hovered/focused. Grouped text shows the same edge controls as words. Ctrl+G defaults to the contextual Group/Ungroup command; custom bindings remain configurable. Remove text gaps extends selected text only, never creates media cuts.
 
-Use the panel dropdown to switch between Transcript and Markers. Marker rows show number, source time, editable name and description, and a regular action menu. The timeline shows a compact marker glyph with a name tooltip. Markers are source-time bookmarks, independent of transcript word IDs and speaker labels.
+Use the panel tabs to switch between Transcript, Markers and AI; keep Caption style in its separate dropdown. Marker rows show number, source time, editable name and description, and a regular action menu. The timeline shows a compact marker glyph with a name tooltip. Markers are source-time bookmarks, independent of transcript word IDs and speaker labels.
 
 Silence detection is marked Experimental in its dialog and timeline menu. Show detected regions is a checkmark toggle in the timeline menu and the same saved preference as the dialog checkbox. Hiding overlays retains analysis and media edits; the command can be assigned a custom shortcut.
 
@@ -63,3 +63,22 @@ Follow [Plan-1-Editing-Update.md](Plan-1-Editing-Update.md) for the current gest
 ## Agent navigation correction (1.5.9-agent.4)
 
 Normal and agent modes share left-click seeking, ruler/playhead scrubbing, movable/resizable temporary range selection and horizontal navigation. Mode changes preserve temporary selection. Right-click opens context without seeking. Add marker and Add instruction explicitly turn the selection into an annotation; creating an instruction focuses its comment. Clicking an existing annotation seeks to its start, while dragging it does not. Manual scrolling suspends follow until Go to playhead. Keep the playhead and temporary selection at full contrast; do not place an input-blocking dimming layer over the timeline. Full Video was removed in favor of the general brief.
+
+
+## Transcript workspace tabs
+
+Transcript, Markers and AI are direct tabs in the existing panel header. Clicking a
+tab switches immediately; Left/Right and Home/End move focus and activate tabs.
+Only the remembered main tab participates in the Tab key sequence. Active tabs have
+a visible underline and selected state; labels remain localized.
+
+Caption style stays in the shared selection dropdown, outside the three-tab list.
+Opening it retains the previous main tab so Back to panel restores that view;
+clicking any main tab also closes caption styling. Existing marker/agent navigation
+events retain their behavior. This is navigation preparation only: no new selection,
+playhead or data synchronization is introduced between the three views.
+
+Keep the header outside content scrollers. Allow controls to wrap on narrow panes
+rather than overlap or clip; panels must not reserve a fixed-height overlay gap.
+Transcript content stays mounted while switching views so its scroll position and
+selection survive navigation.

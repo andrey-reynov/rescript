@@ -215,7 +215,7 @@ export default function TranscriptPanel() {
   useEffect(()=>{const release=()=>{if(dragAnchorRef.current!==null){lastDragAt.current=Date.now();dragAnchorRef.current=null;}setDragAnchor(null);};window.addEventListener('mouseup',release);return()=>window.removeEventListener('mouseup',release);},[]);
   const selectedIds=useMemo(()=>new Set(selectedWordIds),[selectedWordIds]);
   const pinnedRows=useMemo(()=>[selectedWordIds[0],selectedWordIds[selectedWordIds.length-1],dragAnchor??-1].map(id=>rowByWord.get(id)).filter((row):row is number=>row!==undefined),[selectedWordIds,rowByWord,dragAnchor]);
-  const virtualizer=useVirtualizer({count:turns.length,getScrollElement:()=>scrollRef.current,estimateSize:()=>view==='continuous'?32:180,overscan:3,scrollMargin:72,
+  const virtualizer=useVirtualizer({count:turns.length,getScrollElement:()=>scrollRef.current,estimateSize:()=>view==='continuous'?32:180,overscan:3,scrollMargin:32,
     getItemKey:useCallback((index:number)=>turns[index].key,[turns]),
     rangeExtractor:useCallback((range: Parameters<typeof defaultRangeExtractor>[0])=>Array.from(new Set([...defaultRangeExtractor(range),...pinnedRows])).sort((a,b)=>a-b),[pinnedRows]),
   });
@@ -412,6 +412,16 @@ export default function TranscriptPanel() {
     if(e.key==='Enter'){e.preventDefault();e.stopPropagation();useEditorStore.getState().splitBeforeSelection();}
   };
   const [panel,setPanel]=useState('transcript');
+  const panelId=React.useId();
+  const panelTabs=[
+    {value:'transcript',label:t('transcript.header')},
+    {value:'markers',label:f('Markers')},
+    {value:'ai',label:f('AI')},
+  ];
+  const selectPanel=(value:string)=>{
+    setPanel(value);
+    useEditorStore.setState({captionStyleOpen:false});
+  };
   useEffect(()=>{const show=()=>{setPanel('ai');useEditorStore.setState({captionStyleOpen:false});};window.addEventListener('rescript:show-ai',show);return()=>window.removeEventListener('rescript:show-ai',show);},[]);
   useEffect(()=>{const show=()=>setPanel('markers');window.addEventListener('rescript:show-markers',show);return()=>window.removeEventListener('rescript:show-markers',show);},[]);
   const selectedMarkerId=useEditorStore(s=>s.selectedMarkerId);
@@ -424,11 +434,29 @@ export default function TranscriptPanel() {
     // without it the panel wrapper scrolls instead of the list below.
     <section data-transcript-editor tabIndex={-1} onKeyDown={editKey} onContextMenu={e=>{const el=(e.target as HTMLElement).closest<HTMLElement>('[data-wid]');if(!el)return;e.preventDefault();const id=Number(el.dataset.wid);if(!useEditorStore.getState().selectedWordIds.includes(id))useEditorStore.getState().selectWordRange(e.ctrlKey?[id]:phraseByWord.get(id)??[id]);setWordContext({x:e.clientX,y:e.clientY,id});}} onDoubleClick={e=>{const el=(e.target as HTMLElement).closest<HTMLElement>('[data-wid]');if(el){const id=Number(el.dataset.wid);beginCorrection(e.ctrlKey?[id]:phraseByWord.get(id)??[id]);}}} className="outline-none relative flex min-h-0 min-w-0 overflow-y-hidden flex-1 flex-col bg-white dark:bg-zinc-900">
       <TranscriptionSetup />
-      {/* Floats above the scroller rather than sticking inside it, so the
-          rubber-band overscroll only carries the transcript, not the bar. */}
-      <div className="absolute inset-x-0 top-0 z-10 flex h-10 items-center gap-2 border-b border-zinc-100/80 bg-white/75 px-3 backdrop-blur-md sm:px-4 dark:border-zinc-800/80 dark:bg-zinc-900/75">
-        <div className="shrink-0"><Dropdown variant="button" label={f('Panel')} value={captionStyleOpen?'captions':panel} options={[{value:'transcript',label:t('transcript.header')},{value:'markers',label:f('Markers')},{value:'ai',label:f('AI')},{value:'captions',label:f('Caption style')}]} onChange={value=>{useEditorStore.setState({captionStyleOpen:value==='captions'});if(value!=='captions')setPanel(value);}}/></div>
-        <div style={{display:captionStyleOpen||panel==='markers'||panel==='ai'?'none':undefined}} className="ml-auto flex items-center gap-2">
+      {/* The header stays outside the scrollers and wraps in narrow panes. */}
+      <div className="relative z-10 flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-zinc-100/80 bg-white/75 px-3 py-1 backdrop-blur-md sm:px-4 dark:border-zinc-800/80 dark:bg-zinc-900/75">
+        <div role="tablist" aria-label={f('Panel')} className="flex min-w-0 items-center gap-0.5" onKeyDown={event=>{
+          if(event.key==='Enter'||event.key===' '){event.stopPropagation();return;}
+          if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
+          event.preventDefault();
+          event.stopPropagation();
+          const tabs=[...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+          const index=tabs.indexOf(document.activeElement as HTMLButtonElement);
+          const next=event.key==='Home'?0:event.key==='End'?tabs.length-1:(index+(event.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length;
+          tabs[next]?.focus();
+          selectPanel(panelTabs[next].value);
+        }}>
+          {panelTabs.map(tab=><button key={tab.value} type="button" role="tab"
+            id={`${panelId}-tab-${tab.value}`} aria-controls={`${panelId}-panel-${tab.value}`}
+            aria-selected={!captionStyleOpen&&panel===tab.value} tabIndex={panel===tab.value?0:-1}
+            onClick={()=>selectPanel(tab.value)}
+            className={`h-8 whitespace-nowrap rounded-md border-b-2 px-2 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-blue-500 ${!captionStyleOpen&&panel===tab.value?'border-blue-500 bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100':'border-transparent text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200'}`}>
+            {tab.label}
+          </button>)}
+        </div>
+        <div className="shrink-0"><Dropdown variant="button" label={f('Caption style')} value={captionStyleOpen?'captions':f('Caption style')} options={[{value:'captions',label:f('Caption style')}]} onChange={()=>useEditorStore.setState({captionStyleOpen:true})}/></div>
+        <div style={{display:captionStyleOpen||panel==='markers'||panel==='ai'?'none':undefined}} className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
           {deletedCount > 0 && (
             <span className="rounded-md bg-red-50 px-2 py-0.5 text-[9px] font-medium text-red-600 line-clamp-1 line-through dark:bg-red-950/40 dark:text-red-400">
               {t(
@@ -453,13 +481,14 @@ export default function TranscriptPanel() {
       </div>
 
       {captionStyleOpen&&<CaptionStylePanel/>}
-      {panel==='ai'&&!captionStyleOpen&&<AgentPanel/>}
-      {panel==='markers'&&<div className="min-h-0 flex flex-1 flex-col" style={{display:captionStyleOpen?'none':undefined}}><MarkersPanel/></div>}
+      {panel==='ai'&&!captionStyleOpen&&<div role="tabpanel" id={`${panelId}-panel-ai`} aria-labelledby={`${panelId}-tab-ai`} className="flex min-h-0 flex-1 flex-col"><AgentPanel/></div>}
+      {panel==='markers'&&<div role="tabpanel" id={`${panelId}-panel-markers`} aria-labelledby={`${panelId}-tab-markers`} className="min-h-0 flex flex-1 flex-col" style={{display:captionStyleOpen?'none':undefined}}><MarkersPanel/></div>}
       <div
         style={{display:captionStyleOpen||panel==='markers'||panel==='ai'?'none':undefined}}
+        role="tabpanel" id={`${panelId}-panel-transcript`} aria-labelledby={`${panelId}-tab-transcript`}
         ref={scrollRef}
         onMouseDownCapture={event=>{if(event.button!==0)return;const word=(event.target as HTMLElement).closest<HTMLElement>('[data-wid]');if(word){dragAnchorRef.current=Number(word.dataset.wid);setDragAnchor(dragAnchorRef.current);}}}
-        className="scrollbar-none relative min-h-0 flex-1 overflow-y-auto pt-10 scroll-pt-10"
+        className="scrollbar-none relative min-h-0 flex-1 overflow-y-auto"
       >
         <div ref={containerRef} className="relative mx-auto max-w-2xl px-4 py-6 sm:px-8 sm:py-8">
           {busy && (
@@ -515,7 +544,7 @@ export default function TranscriptPanel() {
                 // First turn in the full word list has no previous speaker to borrow from.
                 const canMove = turn.sourceStart !== words[0]?.id;
                 return (
-                  <div key={virtualRow.key} ref={virtualizer.measureElement} data-index={virtualRow.index} className={view==='continuous'?'pb-0':'pb-7'} style={{position:"absolute",top:0,left:0,width:"100%",transform:`translateY(${virtualRow.start-72}px)`}}>
+                  <div key={virtualRow.key} ref={virtualizer.measureElement} data-index={virtualRow.index} className={view==='continuous'?'pb-0':'pb-7'} style={{position:"absolute",top:0,left:0,width:"100%",transform:`translateY(${virtualRow.start-32}px)`}}>
                     {view==='speakers'&&turn.first&&<>                    <SpeakerLabel
                       speakerId={turn.speaker}
                       turnWordIds={turn.sourceWordIds}
