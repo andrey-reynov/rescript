@@ -52,7 +52,6 @@ export default function ProjectControls({mode='status'}:{mode?:'status'|'menu'})
     ...(silenceJob&&silenceJob.status!=='complete'?[{id:'silence-processing',label:f(silenceJob.status==='running'?'Pause detection':'Resume detection'),icon:<AudioLines size={14}/>,disabled:busy,run:()=>void act(async()=>{const id=useEditorStore.getState().projectId!;if(silenceJob.status==='running')await window.rescriptDesktop!.silence.pause(id);else await window.rescriptDesktop!.silence.start(id);})}]:[]),
     {id:'retranscribe-all',label:f('Retranscribe all'),icon:<AudioLines size={14}/>,disabled:busy||retranscribe.disabled,run:retranscribe.open},
     ...(typeof window!=='undefined'&&window.rescriptDesktop?[{id:'export-ai',label:f('Export to AI…'),icon:<Download size={14}/>,disabled:status!=='ready',run:()=>{useEditorStore.setState({captionStyleOpen:false});window.dispatchEvent(new Event('rescript:show-ai'));}}]:[]),
-    {id:'export',label:t('editor.export'),icon:<Download size={14}/>,disabled:status!=='ready'&&status!=='exporting',run:()=>useEditorStore.getState().setExportOpen(true)},
   ]}/>}</RetranscribeSelection>{actionError&&<p role="alert" className="absolute right-0 top-full z-50 w-72 rounded bg-white p-2 text-xs text-red-600 dark:bg-zinc-900">{f(localizeRuntimeMessage(actionError,t))}</p>}</div>;
   return <div className="flex min-w-0 flex-1 items-center justify-end gap-2 text-xs">
 

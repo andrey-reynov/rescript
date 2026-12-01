@@ -28,6 +28,7 @@ import ExportDialog from "./ExportDialog";
 import { Redo2, Undo2 } from "lucide-react";
 import LogoLoader from "./LogoLoader";
 import SettingsMenu from "./SettingsMenu";
+import ExportButton from "./ExportButton";
 
 import { isTypingTarget, isCompositionKey } from "@/lib/keyboard";
 import { en } from "@/lib/i18n/messages/en";
@@ -396,6 +397,7 @@ export default function Editor() {
             </button>
             <ProjectControls mode="menu" />
             <SettingsMenu />
+            <ExportButton />
           </TopBar>
           <EditorWorkspace />
           <Timeline />
