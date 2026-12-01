@@ -1,5 +1,7 @@
 "use client";
-import {emptyAgentInstructions,validateAgentInstructions,reviewAgentCut,type AgentInstructions} from './agent-handoff';
+import {collectDecisionFeedback,reviewAgentDecisionData} from './agent-proposals';
+import type {DecisionFeedback,DecisionFeedbackLedger} from './types';
+import {emptyAgentInstructions,validateAgentInstructions,type AgentInstructions} from './agent-handoff';
 import {updateMarkerBounds} from './compact-markers';
 import {selectedTextGaps} from './selection-cleanup';
 import {applyAlignment,type AlignmentSelection} from './correction-alignment';
@@ -139,6 +141,15 @@ interface EditorState {
   sceneBoundaries: SceneBoundary[];
   agentInstructions: AgentInstructions;
   agentResponseNotes: string;
+  decisionFeedback: DecisionFeedbackLedger;
+  addNote:(time:number,end?:number)=>void;
+  selectNote:(id:string|null)=>void;
+  updateNote:(id:string,patch:Partial<Pick<ProjectMarker,'name'|'description'|'time'|'end'|'locked'|'editLocked'|'feedback'>>)=>void;
+  removeNote:(id:string)=>void;
+  setBrief:(text:string)=>void;
+  reviewAgentDecision:(id:string,status:'pending'|'accepted'|'rejected')=>void;
+  undoAgentDecision:(id:string)=>void;
+  addDecisionFeedback:(id:string,value:Pick<DecisionFeedback,'rating'|'comment'>)=>void;
   aiMode: boolean;
   selectedAgentId: string|null;
   setAgentInstructions:(value:AgentInstructions)=>void;
@@ -147,7 +158,7 @@ interface EditorState {
   markers: ProjectMarker[];
   selectedMarkerId: string | null;
   addMarker:(time:number,end?:number)=>void;
-  updateMarker:(id:string,patch:Partial<Pick<ProjectMarker,"name"|"description"|"time"|"end"|"locked"|"feedback">>)=>void;
+  updateMarker:(id:string,patch:Partial<Pick<ProjectMarker,"name"|"description"|"time"|"end"|"locked"|"editLocked"|"feedback">>)=>void;
   removeMarker:(id:string)=>void;
   closeSelectedTextGaps:()=>void;
   phrases: PhraseGroup[];
@@ -419,7 +430,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   speakers: [],
   manualCuts: [],
   sceneBoundaries: [],
-      agentInstructions:emptyAgentInstructions(),agentResponseNotes:"",aiMode:false,selectedAgentId:null,selectedMarkerId:null,markers: [],phrases: [],clipNames: [],selectionAnchor:null,selectionAnchorIds:[],transcriptView:"clips",
+      agentInstructions:emptyAgentInstructions(),agentResponseNotes:"",decisionFeedback:{},aiMode:false,selectedAgentId:null,selectedMarkerId:null,markers: [],phrases: [],clipNames: [],selectionAnchor:null,selectionAnchorIds:[],transcriptView:"clips",
   showDeleted: true,
   skipDeletions: true,
   past: [],
@@ -472,7 +483,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       speakers,
       manualCuts: [],
       sceneBoundaries: [],
-      agentInstructions:emptyAgentInstructions(),agentResponseNotes:"",aiMode:false,selectedAgentId:null,selectedMarkerId:null,markers: [],phrases: [],clipNames: [],selectionAnchor:null,selectionAnchorIds:[],transcriptView:"clips",
+      agentInstructions:emptyAgentInstructions(),agentResponseNotes:"",decisionFeedback:{},aiMode:false,selectedAgentId:null,selectedMarkerId:null,markers: [],phrases: [],clipNames: [],selectionAnchor:null,selectionAnchorIds:[],transcriptView:"clips",
       past: [],
       future: [],
       selectedClipIndex: null,
@@ -526,7 +537,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       speakers,
       manualCuts,
       sceneBoundaries,
-      agentInstructions:record.agentInstructions??emptyAgentInstructions(),agentResponseNotes:record.agentResponseNotes??"",aiMode:false,selectedAgentId:null,selectedMarkerId:null,markers:(record.markers??[]).filter(m=>Number.isFinite(m.time)&&m.time>=0&&m.time<=record.duration),phrases: record.phrases??[],clipNames:record.clipNames??[],selectionAnchor:null,selectionAnchorIds:[],transcriptView:record.transcriptView??"clips",
+      agentInstructions:record.agentInstructions??emptyAgentInstructions(),agentResponseNotes:record.agentResponseNotes??"",decisionFeedback:collectDecisionFeedback(record.markers??[],record.decisionFeedback),aiMode:false,selectedAgentId:null,selectedMarkerId:null,markers:(record.markers??[]).filter(m=>Number.isFinite(m.time)&&m.time>=0&&m.time<=record.duration),phrases: record.phrases??[],clipNames:record.clipNames??[],selectionAnchor:null,selectionAnchorIds:[],transcriptView:record.transcriptView??"clips",
       showDeleted: record.showDeleted,
       skipDeletions: record.skipDeletions ?? true,
       past: [],
@@ -856,14 +867,22 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     pushEdit(get,set,{words:s.words.map(w=>selected.has(w.id)&&!w.transcriptRemoved?{...w,start:w.start+delta,end:w.end+delta,correction:w.correction?{...w.correction,timing:'approximate' as const}:{sourceWordIds:[w.id],sourceStart:w.start,sourceEnd:w.end,originalText:w.text,timing:'approximate' as const}}:w).sort((a,b)=>a.start-b.start||a.id-b.id)});
   },
   applyWordAlignment:(selection,result)=>{const s=get();const blocks=transcriptBlocks(s.words,getCutRanges(s.words,s.duration,s.manualCuts),s.sceneBoundaries,s.duration);const words=applyAlignment(s.words,selection,result,blocks);pushEdit(get,set,{words});},
+  addNote:(time,end)=>get().addMarker(time,end),
+  selectNote:id=>{const s=get(),marker=s.markers.find(m=>m.id===id);set({selectedMarkerId:id});if(marker)s.seekTo(marker.time);},
+  updateNote:(id,patch)=>get().updateMarker(id,patch),
+  removeNote:id=>get().removeMarker(id),
+  setBrief:text=>get().setAgentInstructions({...get().agentInstructions,brief:text}),
+  reviewAgentDecision:(id,status)=>{const s=get(),next=reviewAgentDecisionData({words:s.words,manualCuts:s.manualCuts,markers:s.markers,phrases:s.phrases},id,status);pushEdit(get,set,{...next,agentInstructions:s.agentInstructions});},
+  undoAgentDecision:id=>get().reviewAgentDecision(id,'rejected'),
+  addDecisionFeedback:(id,value)=>{const s=get();if(typeof value.comment!=='string'||(value.rating!==undefined&&!['up','down'].includes(value.rating)))throw Error('Invalid decision feedback.');if(!s.markers.some(m=>(m.decision?.id??m.id)===id)&&!s.manualCuts.some(c=>c.agent?.proposalId===id)&&!s.decisionFeedback[id])throw Error('Decision no longer exists.');if(!value.rating&&!value.comment.trim())return;const feedback={id:crypto.randomUUID(),at:Date.now(),rating:value.rating,comment:value.comment.trim()};set({decisionFeedback:{...s.decisionFeedback,[id]:[...(s.decisionFeedback[id]??[]),feedback]}});bumpAutosave();},
   setCaptionSettings:patch=>{const s=get();const captionSettings=normalizeCaptions({...s.captionSettings,...patch});if(JSON.stringify(captionSettings)!==JSON.stringify(s.captionSettings))pushEdit(get,set,{captionSettings});},
   setSilenceSettings:value=>{set({silenceSettings:normalizeSilenceSettings({...get().silenceSettings,...value})});bumpAutosave();},
   setTranscriptView:transcriptView=>{set({transcriptView});bumpAutosave();},
   selectWordSpan:(anchor,target)=>{const s=get();set({selectionAnchor:anchor,selectionAnchorIds:[anchor],selectedWordIds:selectedRange(s.words,anchor,[target]),selectedClipIndex:null,selectedCutIndex:null});},
   selectWordRange:(ids,extend=false)=>{const s=get();const anchor=extend?s.selectionAnchor??ids[0]:ids[0];const anchorIds=extend&&s.selectionAnchor!==null?(s.selectionAnchorIds.includes(anchor)?s.selectionAnchorIds:[anchor]):ids;set({selectionAnchor:anchor??null,selectionAnchorIds:anchorIds,selectedWordIds:extend?selectedRange(s.words,anchor,[...anchorIds,...ids]):ids,selectedClipIndex:null,selectedCutIndex:null});},
-  setAgentInstructions:value=>{const s=get();validateAgentInstructions(value,s.duration);pushEdit(get,set,{agentInstructions:value});},
+  setAgentInstructions:value=>{const s=get();validateAgentInstructions(value,s.duration);for(const old of s.agentInstructions.hints){if(!old.editLocked)continue;const next=value.hints.find(h=>h.id===old.id);if(!next||(next.editLocked!==false&&JSON.stringify(old)!==JSON.stringify(next)))throw Error('Unlock this note before editing it.');}pushEdit(get,set,{agentInstructions:value});},
   setAiMode:enabled=>{set({aiMode:enabled,selectedWordIds:[],selectedCutIndex:null,selectedClipIndex:null,selectedMarkerId:null});if(enabled&&typeof window!=="undefined")window.dispatchEvent(new Event("rescript:show-ai"));},
-  reviewAgentProposal:(id,status)=>{const s=get();pushEdit(get,set,{agentInstructions:s.agentInstructions,manualCuts:reviewAgentCut(s.manualCuts,id,status)});},
+  reviewAgentProposal:(id,status)=>get().reviewAgentDecision(id,status),
   closeSelectedTextGaps:()=>{const s=get();const blocks=transcriptBlocks(s.words,getCutRanges(s.words,s.duration,s.manualCuts),s.sceneBoundaries,s.duration);const gaps=selectedTextGaps(s.words,s.selectedWordIds,blocks),targets=new Map(gaps.map(g=>[g.leftId,g.end]));
     if(targets.size)pushEdit(get,set,{words:s.words.map(w=>targets.has(w.id)?{...w,end:targets.get(w.id)!,correction:w.correction?{...w.correction,timing:'approximate' as const}:{sourceWordIds:[w.id],sourceStart:w.start,sourceEnd:w.end,originalText:w.text,timing:'approximate' as const}}:w)});
   },
@@ -872,10 +891,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     if(end!==undefined&&(!Number.isFinite(end)||end<start||end>s.duration))return;
     const marker:ProjectMarker={id:crypto.randomUUID(),time:start,...(end===undefined||end===start?{}:{end}),name:'',description:'',author:'human'};
     pushEdit(get,set,{agentInstructions:s.agentInstructions,markers:[...s.markers,marker].sort((a,b)=>a.time-b.time)});set({selectedMarkerId:marker.id});},
-  updateMarker:(id,patch)=>{const s=get();const old=s.markers.find(m=>m.id===id);if(!old)return;const next=updateMarkerBounds(old,patch,s.duration);if(!next)return;
+  updateMarker:(id,patch)=>{const s=get();const old=s.markers.find(m=>m.id===id);if(!old)return;if(old.editLocked&&patch.editLocked!==false)throw Error('Unlock this note before editing it.');const next=updateMarkerBounds(old,patch,s.duration);if(!next)return;
     if(JSON.stringify(next)===JSON.stringify(old))return;
     pushEdit(get,set,{markers:s.markers.map(m=>m.id===id?next:m).sort((a,b)=>a.time-b.time)});},
-  removeMarker:id=>{const s=get();if(s.markers.some(m=>m.id===id))pushEdit(get,set,{markers:s.markers.filter(m=>m.id!==id)});if(s.selectedMarkerId===id)set({selectedMarkerId:null});},
+  removeMarker:id=>{const s=get();if(s.markers.some(m=>m.id===id&&m.editLocked))throw Error('Unlock this note before removing it.');if(s.markers.some(m=>m.id===id))pushEdit(get,set,{markers:s.markers.filter(m=>m.id!==id)});if(s.selectedMarkerId===id)set({selectedMarkerId:null});},
 
   toggleSelectedPhrase:()=>{const s=get();const ids=new Set(s.selectedWordIds);const exact=s.phrases.some(g=>g.wordIds.length===ids.size&&g.wordIds.every(id=>ids.has(id)));if(exact)s.ungroupSelectedPhrase();else s.groupSelectedPhrase();},
   groupSelectedPhrase:()=>{const s=get();const blocks=transcriptBlocks(s.words,getCutRanges(s.words,s.duration,s.manualCuts),s.sceneBoundaries,s.duration);const phrases=groupPhrase(s.words,s.phrases,s.selectedWordIds,blocks,crypto.randomUUID());const members=s.words.filter(w=>s.selectedWordIds.includes(w.id));pushEdit(get,set,{phrases,words:spacePhraseWords(s.words,s.selectedWordIds,Math.min(...members.map(w=>w.start)),Math.max(...members.map(w=>w.end)))});},
@@ -1098,7 +1117,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       speakers: [],
       manualCuts: [],
       sceneBoundaries: [],
-      agentInstructions:emptyAgentInstructions(),agentResponseNotes:"",aiMode:false,selectedAgentId:null,selectedMarkerId:null,markers: [],phrases: [],clipNames: [],selectionAnchor:null,selectionAnchorIds:[],transcriptView:"clips",
+      agentInstructions:emptyAgentInstructions(),agentResponseNotes:"",decisionFeedback:{},aiMode:false,selectedAgentId:null,selectedMarkerId:null,markers: [],phrases: [],clipNames: [],selectionAnchor:null,selectionAnchorIds:[],transcriptView:"clips",
       past: [],
       future: [],
       selectedClipIndex: null,

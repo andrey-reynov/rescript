@@ -43,6 +43,7 @@ function projectSource(row: {
 export interface ProjectRecord extends ProjectMeta {
   agentInstructions?: import("./agent-handoff").AgentInstructions;
   agentResponseNotes?: string;
+  decisionFeedback?: import("./types").DecisionFeedbackLedger;
   captionSettings?: import("./captions").CaptionSettings;
   words: Word[];
   phrases?: import("./transcript-schema").PhraseGroup[];
@@ -249,7 +250,7 @@ export async function putProject(input: ProjectWrite): Promise<string> {
       : DEFAULT_TRANSCRIPT_LANGUAGE,
     transcriptImportId: input.transcriptImportId,
     words: input.words,
-    agentInstructions:input.agentInstructions,agentResponseNotes:input.agentResponseNotes,markers:input.markers??[],phrases:input.phrases??[],clipNames:input.clipNames??[],transcriptView:input.transcriptView??"clips",
+    agentInstructions:input.agentInstructions,agentResponseNotes:input.agentResponseNotes,decisionFeedback:input.decisionFeedback??{},markers:input.markers??[],phrases:input.phrases??[],clipNames:input.clipNames??[],transcriptView:input.transcriptView??"clips",
     showDeleted: input.showDeleted,
     skipDeletions: input.skipDeletions ?? true,
     silenceSettings:input.silenceSettings,captionSettings:input.captionSettings,
