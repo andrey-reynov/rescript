@@ -34,7 +34,10 @@
     "cut:minor": "npm version minor -m \"Release v%s\" && git push --follow-tags",
     "cut:major": "npm version major -m \"Release v%s\" && git push --follow-tags",
     "notes:preview": "tsx scripts/generate-release-notes.ts HEAD \"$(git tag --sort=-v:refname | head -1)\"",
-    "agent": "tsx scripts/rescript-agent.ts"
+    "agent": "tsx scripts/rescript-agent.ts",
+    "test": "npm run test:versions",
+    "test:versions": "node scripts/run-tests.mjs versions",
+    "test:all": "node scripts/run-tests.mjs all"
   },
   "dependencies": {
     "@chatoctopus/timeline": "^0.3.0",
