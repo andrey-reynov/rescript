@@ -33,6 +33,19 @@ test('worker lifecycle releases deleted, failed and stopped jobs while preservin
  const ui=(name:string,...args:any[])=>handlers.get('job:'+name)!({},...args);
  const worker=(name:string,...args:any[])=>handlers.get('processing:'+name)!({sender:service.runner().webContents},...args);
  try{
+   const scoped=await create();
+   const originalVersion=(await projects.read(scoped)).activeVersionId!;
+   const ownedJob=await ui('start',scoped,'base','en',true,originalVersion);
+   await worker('begin-audio');await worker('append-audio',new Uint8Array(3*16000*4));
+   await worker('audio-ready',{sampleCount:3*16000,bucketSize:16000,min:[0,0,0],max:[0,0,0]});
+   const draft=await projects.createVersion(scoped,'Other timeline');
+   assert.notEqual(draft.activeVersionId,originalVersion);
+   assert.equal((await worker('take')).project.activeVersionId,originalVersion,'Worker reads its owner even after selection changes');
+   await worker('checkpoint',ownedJob.key,{index:0,start:0,coreStart:0,coreEnd:3},[{id:0,text:'Original only',start:0,end:1,speaker:0,deleted:false}]);
+   assert.equal((await projects.read(scoped)).data.words.length,0,'Late publication cannot overwrite active sibling');
+   assert.equal((await projects.read(scoped,originalVersion)).data.words.length,1);
+   assert.equal(service.active(),false);
+   await fs.unlink(await projects.fileFor(scoped));
    const first=await create(),second=await create();
    await ui('start',first,'base','en',false);assert(service.active());assert.equal((await ui('active')).projectId,first);
    await assert.rejects(()=>ui('start',second,'base','en',false),/Another project/);
@@ -59,4 +72,5 @@ test('worker lifecycle releases deleted, failed and stopped jobs while preservin
    assert.equal(await ui('active'),null);
  }finally{service.stop();await fs.rm(root,{recursive:true,force:true});}
 });
+
 
