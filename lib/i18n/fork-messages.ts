@@ -3,6 +3,24 @@ import {ru} from './messages/ru';
 import type {UiLocale} from './locales';
 /** Copy added by the fork. Other locales retain English until translated. */
 export const forkRussian={
+"Edit marker…":"Изменить маркер…",
+"Locked for agents":"Защищено от агентов",
+"Lock region for agents":"Защитить регион от агентов",
+"End (optional)":"Конец (необязательно)",
+"Marker start":"Начало маркера",
+"Marker end":"Конец маркера",
+"Enter valid start and end times within the video.":"Укажите корректные начало и конец в пределах видео.",
+"Unlock this region before collapsing it to a point.":"Снимите защиту региона перед превращением в точку.",
+"Equal start and end make a point marker; increase the end to make a region.":"Одинаковые начало и конец создают точку; увеличьте конец для создания региона.",
+"Agent feedback":"Отзыв агенту",
+"Approve decision":"Одобрить решение",
+"Dislike decision":"Не одобрять решение",
+"Decision feedback":"Отзыв о решении",
+"Add feedback":"Добавить отзыв",
+"Feedback recorded":"Отзыв сохранён",
+"Annotation history":"История пометки",
+"Add a point marker at the playhead, or select a timeline range and choose Add marker.":"Добавьте маркер на плейхеде или выделите диапазон на таймлайне и выберите «Добавить маркер».",
+
 "Loading media engine":"Загрузка движка",
 "Preparing media":"Подготовка видео",
 "Preparing captions":"Подготовка субтитров",

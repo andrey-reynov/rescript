@@ -4,6 +4,7 @@ import CaptionStylePanel from './CaptionStylePanel';
 import AgentPanel from "./AgentPanel";
 import MarkersPanel from "./MarkersPanel";
 import Dropdown from "./Dropdown";
+import Button from "./Button";
 
 import { useVirtualizer, defaultRangeExtractor } from "@tanstack/react-virtual";
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -14,6 +15,7 @@ import {
   ChevronLast,
   Eye,
   EyeOff,
+  Flag,
   Merge,
   Pencil,
   RotateCcw,
@@ -456,6 +458,7 @@ export default function TranscriptPanel() {
           </button>)}
         </div>
         <div className="shrink-0"><Dropdown variant="button" label={f('Caption style')} value={captionStyleOpen?'captions':f('Caption style')} options={[{value:'captions',label:f('Caption style')}]} onChange={()=>useEditorStore.setState({captionStyleOpen:true})}/></div>
+        {panel==='markers'&&!captionStyleOpen&&<div className="ml-auto flex items-center"><Button disabled={!duration} onClick={()=>useEditorStore.getState().addMarker(useEditorStore.getState().currentTime)}><Flag size={14}/>{f('Add marker')}</Button></div>}
         <div style={{display:captionStyleOpen||panel==='markers'||panel==='ai'?'none':undefined}} className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
           {deletedCount > 0 && (
             <span className="rounded-md bg-red-50 px-2 py-0.5 text-[9px] font-medium text-red-600 line-clamp-1 line-through dark:bg-red-950/40 dark:text-red-400">

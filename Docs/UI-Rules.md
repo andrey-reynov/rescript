@@ -82,3 +82,29 @@ Keep the header outside content scrollers. Allow controls to wrap on narrow pane
 rather than overlap or clip; panels must not reserve a fixed-height overlay gap.
 Transcript content stays mounted while switching views so its scroll position and
 selection survive navigation.
+
+## Compact marker list and shared panel scrolling
+
+The Markers tab shows the marker number followed directly by its title (no dot),
+with the source time/range immediately underneath and plain description text aligned
+with the title. Keep fields hidden until **Edit marker…** in the marker menu. Editing
+uses explicit Save/Cancel; Escape cancels. Start/end edits retain the existing point,
+region and protection rules, and report invalid bounds without discarding the draft.
+The menu also retains Go to marker, lock/unlock for regions and Delete marker.
+
+Place **Add marker** at the right of the shared tabs header, where Transcript has
+its tools. Show it only while Markers is active and Caption style is closed. It adds
+a point at the current playhead. Keep decision details, annotation history and agent
+feedback accessible inline; a separate decision modal is not part of this update.
+
+Use `PanelScrollArea` for Markers, AI and Caption style. It shares the transcript's
+`ScrollIndicator` rail, thumb, hover/scroll animation and pointer dragging, while
+native wheel and keyboard scrolling continue to work. Non-transcript panels show
+scroll percentage, not fabricated media time. Only `TranscriptScrollIndicator`
+subscribes to words and supplies measured source-time anchors. Rail geometry follows
+the actual scroller and wrapped header; empty/short content does not show a rail.
+
+Validation: TypeScript and changed-file ESLint (no errors; existing TanStack Virtual
+warning), marker boundary regression tests, and isolated desktop checks for edit
+Save/Cancel, protected-region validation, shared header placement, a 300px-wide pane,
+rail click scrolling and AI/Caption style scroll feedback.
