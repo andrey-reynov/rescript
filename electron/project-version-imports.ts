@@ -9,6 +9,7 @@ import {validateAgentProjectMetadata} from '../lib/agent-metadata';
 export interface AgentImportPreview {token:string;name:string;sourceProjectId:string;packageId:string;compatibleProjects:Array<{id:string;name:string;duplicate:boolean}>;}
 export interface ProjectVersionsPreview {token:string;entries:Array<{id:string;name:string;sourceProjectName:string;compatible:boolean;error?:string}>;}
 export interface AgentImportOptions {projectId?:string;name?:string;allowRepeat?:boolean;}
+const versionName=(name:string)=>name.trim().slice(0,120)||'Imported version';
 const compatible=(a:ProjectDocument,b:ProjectDocument)=>a.media.fingerprint===b.media.fingerprint&&a.media.size===b.media.size&&a.data.mediaKind===b.data.mediaKind&&Math.abs(a.data.duration-b.data.duration)<0.001;
 const duplicate=(doc:ProjectDocument,imported:ValidatedAgentImport)=>getProjectVersions(doc).some(v=>{
   const source=v.data.agentDraftSource as {packageId?:string;resultHash?:string}|undefined;
@@ -37,7 +38,7 @@ export class ProjectVersionImports {
       const target=await this.projects.read(options.projectId);
       if(!compatible(target,imported.doc))throw Error('This project uses different source media or duration.');
       if(duplicate(target,imported)&&options.allowRepeat!==true)throw Error('This agent result is already imported. Confirm adding another version.');
-      result=await this.projects.addVersions(target.id,[{name:options.name?.trim()||imported.doc.data.name,data:structuredClone(imported.doc.data),origin:{kind:'agent',projectId:imported.sourceProjectId,versionId:imported.sourceVersionId,revision:imported.sourceRevision,packageId:imported.packageId,resultHash:imported.resultHash}}],imported.doc.media,imported.doc.data.duration);
+      result=await this.projects.addVersions(target.id,[{name:options.name?.trim()||versionName(imported.doc.data.name),data:structuredClone(imported.doc.data),origin:{kind:'agent',projectId:imported.sourceProjectId,versionId:imported.sourceVersionId,revision:imported.sourceRevision,packageId:imported.packageId,resultHash:imported.resultHash}}],imported.doc.media,imported.doc.data.duration);
     }else{
       const data=structuredClone(imported.doc.data);data.id=randomUUID();if(options.name?.trim())data.name=options.name.trim();
       result=await this.projects.create(data,imported.doc.media);
@@ -56,7 +57,7 @@ export class ProjectVersionImports {
         const versions=getProjectVersions(doc);
         for(const v of versions){
           validateAgentProjectMetadata(v.data);
-          const id=randomUUID(),name=versions.length===1?doc.data.name:`${doc.data.name} — ${v.name}`,matches=compatible(target,doc);
+          const id=randomUUID(),name=versionName(versions.length===1?doc.data.name:`${doc.data.name} — ${v.name}`),matches=compatible(target,doc);
           entries.push({id,name,sourceProjectName:doc.data.name,compatible:matches,...(!matches?{error:'Different source media or duration.'}:{})});
           if(matches)items.push({id,name,doc,data:structuredClone(v.data),versionId:v.id,revision:v.revision});
         }
