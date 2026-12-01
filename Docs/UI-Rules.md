@@ -108,3 +108,23 @@ Validation: TypeScript and changed-file ESLint (no errors; existing TanStack Vir
 warning), marker boundary regression tests, and isolated desktop checks for edit
 Save/Cancel, protected-region validation, shared header placement, a 300px-wide pane,
 rail click scrolling and AI/Caption style scroll feedback.
+
+
+## Transcript / Notes update (1.5.9-agent.8)
+
+[Transcript and Notes](Transcript-Notes-UI.md) and [external agent review](Notes-and-Agent-Review.md)
+supersede older panel-selector guidance above. Use two primary tabs, Transcript and
+Notes, with Caption style kept separate. Both source-time heading layouts are a
+local interface preference. Phrase groups use a shallow underline bracket, not a
+background tint. Agent cut/correction/review highlights share geometry and use red,
+green and yellow respectively; their small decision action sits outside the range.
+No color legend or agent badge is added to ordinary grouping.
+
+Notes actions appear on row hover or focus with a 150 ms fade; keep touch actions
+available and honor reduced motion. Add note belongs at the right of the shared
+header, outside the list. Reuse the shared scroll indicator in all workspace panels.
+
+The main header has a visible accent Export button after Settings and Review with
+agent. Direct export and agent handoff are distinct dialogs. Processing has its own
+progress and Pause/Resume controls, separate from the save-state label. See
+[Export workflow](Export-Workflow.md) and [prepared media reuse](Prepared-Media-Reuse.md).
