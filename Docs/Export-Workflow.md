@@ -42,3 +42,8 @@ caption-image progress, encoding progress and indeterminate finalization. The re
 MP4 was probed as H.264 1280×720 with AAC audio and 3.000-second duration; an extracted
 frame at 1.5 seconds visibly contained the burned-in test caption. This verifies the
 short-sample codec path, not long-VOD performance or memory capacity.
+
+The same short-sample export also passed in the packaged Windows x64 application
+(version 1.5.9-agent.7), including the visible header button and all export stages.
+The complete regression run passed all 61 test files; changed-file lint and TypeScript
+checks passed. The installer still requires normal user installation acceptance.
