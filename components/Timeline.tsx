@@ -1,4 +1,6 @@
 "use client";
+import TimelineWordLane from './TimelineWordLane';
+import type {TimelineWord} from '@/lib/timeline-word-rendering';
 import AgentTimeline from './AgentTimeline';
 import {addAgentHint} from './AgentPanel';
 import MarkerLane from './MarkerLane';
@@ -47,7 +49,6 @@ import {
   trimEdgeBounds,
 } from "@/lib/edits";
 import type { ClipSegment, Word } from "@/lib/types";
-import { isDisfluencyPlaceholder } from "@/lib/disfluencies";
 import { VAD_SAMPLE_RATE } from "@/lib/vad";
 import { peakBetween } from "@/lib/waveform";
 import { useCutRanges } from "@/hooks/useCutRanges";
@@ -177,7 +178,6 @@ export default function Timeline() {
   useEffect(()=>useEditorStore.subscribe((state,previous)=>{if(state.selectedWordIds!==previous.selectedWordIds&&state.selectedWordIds.length)setTimeSelection(null);}),[]);
   const MAX_ZOOM=Math.max(1,Math.min(65536,16000000/Math.max(width,1),duration*20000/Math.max(width,1)));
   const [marquee,setMarquee]=useState<{left:number;top:number;width:number;height:number}|null>(null);
-  const [hoveredWordId, setHoveredWordId] = useState<number | null>(null);
   const [hoveredClipIndex, setHoveredClipIndex] = useState<number | null>(null);
   const [hoveredCutIndex, setHoveredCutIndex] = useState<number | null>(null);
   /** Id of the split marker under the pointer, if any. */
@@ -327,60 +327,34 @@ export default function Timeline() {
       }
     }
 
-    // Cut range backgrounds (selected / hovered wash stronger)
-    cuts.forEach((cut, cutIndex) => {
-      const x0 = cut.start * pps - scrollLeft;
-      const x1 = cut.end * pps - scrollLeft;
-      if (x1 < 0 || x0 > width) return;
-      const selected = cutIndex === selectedCutIndex;
-      const hovered = cutIndex === hoveredCutIndex && !selected;
-      // Selected fills share the ring's box so the hatch can't spill past the radius.
-      const fillX = x0;
-      const fillY = selected ? trackTop + SELECTION_INSET : trackTop;
-      const fillW = x1 - x0;
-      const fillH = selected ? trackH - SELECTION_INSET * 2 : trackH;
-      ctx.fillStyle = selected
-        ? dark
-          ? "rgba(185, 28, 28, 0.62)"
-          : "rgba(254, 202, 202, 0.95)"
-        : hovered
-          ? dark
-            ? "rgba(153, 27, 27, 0.55)"
-            : "rgba(254, 226, 226, 0.9)"
-          : dark
-            ? "rgba(127, 29, 29, 0.45)"
-            : "rgba(254, 226, 226, 0.78)";
-      if (selected) {
-        roundRectPath(ctx, fillX, fillY, fillW, fillH, SELECTION_RADIUS);
-        ctx.fill();
-      } else {
-        ctx.fillRect(fillX, fillY, fillW, fillH);
+    // Batch the many small deletion regions into three paths. A repeating hatch
+    // replaces thousands of clipped diagonal strokes on every hover update.
+    for (const state of ['normal','hovered','selected'] as const) {
+      const selected=state==='selected',hovered=state==='hovered';
+      ctx.beginPath();let hasPath=false;
+      cuts.forEach((cut,index)=>{
+        const kind=index===selectedCutIndex?'selected':index===hoveredCutIndex?'hovered':'normal';
+        if(kind!==state)return;
+        const x0=cut.start*pps-scrollLeft,x1=cut.end*pps-scrollLeft;
+        if(x1<0||x0>width)return;
+        hasPath=true;
+        if(selected)roundRectPath(ctx,x0,trackTop+SELECTION_INSET,x1-x0,trackH-SELECTION_INSET*2,SELECTION_RADIUS);
+        else ctx.rect(x0,trackTop,x1-x0,trackH);
+      });
+      if(!hasPath)continue;
+      ctx.fillStyle=selected?(dark?'rgba(185, 28, 28, 0.62)':'rgba(254, 202, 202, 0.95)')
+        :hovered?(dark?'rgba(153, 27, 27, 0.55)':'rgba(254, 226, 226, 0.9)')
+        :(dark?'rgba(127, 29, 29, 0.45)':'rgba(254, 226, 226, 0.78)');
+      ctx.fill();
+      const tile=document.createElement('canvas');tile.width=6;tile.height=6;
+      const hatch=tile.getContext('2d');
+      if(hatch){
+        hatch.strokeStyle=selected?(dark?'rgba(252, 165, 165, 0.55)':'rgba(248, 113, 113, 0.65)')
+          :(dark?'rgba(248, 113, 113, 0.35)':'rgba(252, 165, 165, 0.45)');
+        hatch.lineWidth=1;hatch.beginPath();hatch.moveTo(-1,-1);hatch.lineTo(7,7);hatch.stroke();
+        const pattern=ctx.createPattern(tile,'repeat');if(pattern){ctx.fillStyle=pattern;ctx.fill();}
       }
-      // subtle hatch — clipped to the same (rounded) shape as the fill
-      ctx.save();
-      if (selected) {
-        roundRectPath(ctx, fillX, fillY, fillW, fillH, SELECTION_RADIUS);
-      } else {
-        ctx.beginPath();
-        ctx.rect(fillX, fillY, fillW, fillH);
-      }
-      ctx.clip();
-      ctx.strokeStyle = selected
-        ? dark
-          ? "rgba(252, 165, 165, 0.55)"
-          : "rgba(248, 113, 113, 0.65)"
-        : dark
-          ? "rgba(248, 113, 113, 0.35)"
-          : "rgba(252, 165, 165, 0.45)";
-      ctx.lineWidth = 1;
-      for (let x = fillX - fillH; x < fillX + fillW + fillH; x += 6) {
-        ctx.beginPath();
-        ctx.moveTo(x, fillY);
-        ctx.lineTo(x + fillH, fillY + fillH);
-        ctx.stroke();
-      }
-      ctx.restore();
-    });
+    }
 
     if (waveformBitmap) ctx.drawImage(waveformBitmap,0,0,width,height);
   }, [
@@ -651,6 +625,13 @@ export default function Timeline() {
     [clips, cuts, timeFromClientX,WORDBAR_H]
   );
 
+  const onWordPointerDown=useCallback((e:ReactPointerEvent,w:TimelineWord)=>{
+    if(e.button!==0||(e.target as HTMLElement).dataset.edge)return;e.stopPropagation();
+    const store=useEditorStore.getState();if(e.ctrlKey||e.metaKey||e.altKey)return;
+    store.selectWordRange(w.memberIds,e.shiftKey);setTimeSelection(null);
+    if(!e.shiftKey){e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);dragRef.current={type:'move-text',ids:w.memberIds,startX:e.clientX,pointerTime:timeFromClientX(e.clientX),start:w.start,end:w.end,applied:0,moved:false,ownEdges:w.members.flatMap(m=>[m.start,m.end])};setDragging(true);}
+  },[timeFromClientX]);
+
   const startWordDrag = useCallback(
     (e: ReactPointerEvent, block: Word & {members?:Word[]}, edge: "start" | "end") => {
       const word=block.members?.reduce((a,b)=>edge==='start'?(a.start<=b.start?a:b):(a.end>=b.end?a:b))??block;
@@ -718,12 +699,12 @@ export default function Timeline() {
   const startDeletionDrag=useCallback((e:ReactPointerEvent,index:number,edge:'start'|'end')=>{
     if(e.button!==0)return;e.preventDefault();e.stopPropagation();e.currentTarget.setPointerCapture(e.pointerId);useEditorStore.getState().beginGesture();const cut=cuts[index];dragRef.current={type:'deletion',edge,start:cut.start,end:cut.end,lo:cuts[index-1]?.end??0,hi:cuts[index+1]?.start??duration};setDragging(true);
   },[cuts,duration]);
-  const openContext=(e:React.MouseEvent)=>{
+  const openContext=useCallback((e:React.MouseEvent,word?:TimelineWord)=>{
     e.preventDefault();e.stopPropagation();const wordEl=(e.target as HTMLElement).closest<HTMLElement>('[data-timeline-word]');
-    const wordId=wordEl?Number(wordEl.dataset.timelineWord):undefined;const time=timeFromClientX(e.clientX);const store=useEditorStore.getState();
-    if(wordId!==undefined){const members=(wordEl?.dataset.wordIds??String(wordId)).split(',').map(Number);if(!members.some(id=>store.selectedWordIds.includes(id)))store.selectWordRange(members);}
+    const wordId=word?.id??(wordEl?Number(wordEl.dataset.timelineWord):undefined);const time=timeFromClientX(e.clientX);const store=useEditorStore.getState();
+    if(wordId!==undefined){const members=word?.memberIds??(wordEl?.dataset.wordIds??String(wordId)).split(',').map(Number);if(!members.some(id=>store.selectedWordIds.includes(id)))store.selectWordRange(members);}
     setContextError('');setContext({x:e.clientX,y:e.clientY,time,wordId,detection:detected.find(range=>String(range.start)===(e.target as HTMLElement).closest<HTMLElement>('[data-detection-start]')?.dataset.detectionStart)});
-  };
+  },[timeFromClientX,detected]);
   const safeAction=(action:()=>void)=>()=>{try{action();}catch(e){setContextError(e instanceof Error?e.message:String(e));}};
   const annotationRange=(fallback:number)=>{
     if(timeSelection)return timeSelection;
@@ -755,7 +736,7 @@ export default function Timeline() {
   }
 
   // Word labels for the visible window
-  const visibleWords=useMemo(()=>{const start=scrollLeft/pps-1,end=(scrollLeft+width)/pps+1;return timelineWords.filter(w=>w.end>=start&&w.start<=end);},[timelineWords,pps,scrollLeft,width]);
+  const visibleWords=useMemo(()=>{const start=(scrollLeft-32)/pps,end=(scrollLeft+width+32)/pps;return timelineWords.filter(w=>w.end>=start&&w.start<=end);},[timelineWords,pps,scrollLeft,width]);
 
   const playheadX = currentTime * pps - scrollLeft;
   const showHandles = pps >= HANDLE_VIS_PPS;
@@ -875,7 +856,7 @@ export default function Timeline() {
             <AgentTimeline pps={pps} duration={duration} targets={snapCandidates} snapping={preferences.snapping}/>
             <MarkerLane pps={pps} duration={duration} width={totalWidth} scrollLeft={scrollLeft} viewportWidth={width} targets={snapCandidates} snapping={preferences.snapping}/>
             {/* Split markers between touching clips — hover to reveal "join" */}
-            {splits.map((b) => {
+            {splits.filter(b=>b.id===hoveredSplitId).map((b) => {
               const hovered = hoveredSplitId === b.id;
               return (
                 <div
@@ -981,105 +962,7 @@ export default function Timeline() {
 
             <DeletionHandles cuts={cuts} selected={selectedCutIndex} duration={duration} pps={pps} onStart={startDeletionDrag}/>
             {/* Wordbar chips */}
-            {visibleWords.map((w) => {
-              const wWidth = Math.max(6, (w.end - w.start) * pps - 1);
-              const hovered = hoveredWordId === w.id;
-              const cutOut = isWordCutOut(w, cuts);
-              const selectedMembers=w.members.filter(member=>selectedWordSet.has(member.id));
-              const wordSelected=selectedMembers.length===w.memberIds.length;
-              const partiallySelected=selectedMembers.length>0&&!wordSelected;
-              const placeholder = isDisfluencyPlaceholder(w.text);
-              const displayText = w.text.trim() ? w.text : f("Empty text");
-              const showWordHandles = showHandles && (hovered || wWidth > 28);
-              return (
-                <div
-                  key={w.id}
-                  data-timeline-word={w.id}
-                  data-word-ids={w.memberIds.join(",")}
-                  data-selection={wordSelected?"full":partiallySelected?"partial":"none"}
-                  data-tl-interactive
-                  className={`tl-word absolute z-[3] flex items-center overflow-hidden rounded-md border text-[10px] leading-none transition-[box-shadow,background-color,border-color] duration-150 ${
-                    cutOut
-                      ? "border-red-200/90 bg-red-50/95 text-red-400 line-through dark:border-red-900/90 dark:bg-red-950/60 dark:text-red-400"
-                      : wordSelected
-                        ? "border-indigo-300 bg-indigo-100/70 text-zinc-800 dark:border-indigo-500/60 dark:bg-indigo-950/50 dark:text-zinc-100"
-                        : placeholder
-                          ? hovered
-                            ? "border-amber-300/90 bg-amber-50 text-amber-800 shadow-sm shadow-amber-500/10 dark:border-amber-700/80 dark:bg-amber-950/50 dark:text-amber-300"
-                            : "border-amber-200/90 bg-amber-50/90 text-amber-700/90 dark:border-amber-800/80 dark:bg-amber-950/40 dark:text-amber-400/90"
-                          : hovered
-                            ? "border-neutral-300 bg-white text-zinc-700 shadow-sm shadow-neutral-500/10 dark:border-neutral-600 dark:bg-zinc-800 dark:text-zinc-200 dark:shadow-black/20"
-                            : "border-zinc-200/90 bg-white/95 text-zinc-600 dark:border-zinc-700/90 dark:bg-zinc-800/95 dark:text-zinc-300"
-                  } ${wordSelected ? "ring-1 ring-indigo-400/80" : ""}`}
-                  style={{
-                    left: w.start * pps,
-                    top: TEXT_TOP + 5,
-                    width: wWidth,
-                    height: WORDBAR_H - 10,
-                  }}
-                  title={
-                    placeholder
-                      ? showHandles
-                        ? t("timeline.hesitationAdjust")
-                        : t("timeline.hesitationCut")
-                      : showHandles
-                        ? t("timeline.dragTiming", { word: displayText })
-                        : displayText
-                  }
-                  onPointerEnter={() => setHoveredWordId(w.id)}
-                  onPointerLeave={() =>
-                    setHoveredWordId((id) => (id === w.id ? null : id))
-                  }
-                  onPointerDown={(e) => {
-                    if(e.button!==0||(e.target as HTMLElement).dataset.edge)return;e.stopPropagation();
-                    const store=useEditorStore.getState();if(e.ctrlKey||e.metaKey||e.altKey)return;store.selectWordRange(w.memberIds,e.shiftKey);setTimeSelection(null);if(!e.shiftKey){e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);dragRef.current={type:'move-text',ids:w.memberIds,startX:e.clientX,pointerTime:timeFromClientX(e.clientX),start:w.start,end:w.end,applied:0,moved:false,ownEdges:w.members.flatMap(m=>[m.start,m.end])};setDragging(true);}
-                  }}
-                >
-                  {partiallySelected&&selectedMembers.map(member=><span key={member.id} className="pointer-events-none absolute inset-y-0 bg-indigo-400/25" style={{left:`${100*(member.start-w.start)/(w.end-w.start)}%`,width:`${100*(member.end-member.start)/(w.end-w.start)}%`}}/>)}
-                  <span className="pointer-events-none relative min-w-0 flex-1 truncate px-1.5">
-                    {displayText}
-                  </span>
-                  {showWordHandles && (
-                    <>
-                      <span
-                        data-edge="start"
-                        data-tl-interactive
-                        onPointerDown={(e) => startWordDrag(e, w, "start")}
-                        className="tl-word-handle absolute inset-y-0 left-0 z-10 w-1.5 cursor-ew-resize"
-                      >
-                        <span
-                          className={`absolute inset-y-1 left-0 w-0.5 rounded-full transition-all duration-150 ${
-                            cutOut
-                              ? "bg-red-400/70"
-                              : hovered
-                                ? "bg-neutral-500 opacity-100 dark:bg-neutral-300"
-                                : "bg-zinc-300 opacity-0 group-hover:opacity-100 dark:bg-zinc-600"
-                          }`}
-                          style={{ opacity: hovered ? 1 : 0.55 }}
-                        />
-                      </span>
-                      <span
-                        data-edge="end"
-                        data-tl-interactive
-                        onPointerDown={(e) => startWordDrag(e, w, "end")}
-                        className="tl-word-handle absolute inset-y-0 right-0 z-10 w-1.5 cursor-ew-resize"
-                      >
-                        <span
-                          className={`absolute inset-y-1 right-0 w-0.5 rounded-full transition-all duration-150 ${
-                            cutOut
-                              ? "bg-red-400/70"
-                              : hovered
-                                ? "bg-neutral-500 opacity-100 dark:bg-neutral-300"
-                                : "bg-zinc-300 opacity-0 group-hover:opacity-100 dark:bg-zinc-600"
-                          }`}
-                          style={{ opacity: hovered ? 1 : 0.55 }}
-                        />
-                      </span>
-                    </>
-                  )}
-                </div>
-              );
-            })}
+            <TimelineWordLane words={visibleWords} cuts={cuts} selectedWordSet={selectedWordSet} pps={pps} scrollLeft={scrollLeft} width={width} top={TEXT_TOP} height={WORDBAR_H} dark={dark} showHandles={showHandles} onWordPointerDown={onWordPointerDown} onWordContext={openContext} startWordDrag={startWordDrag}/>
           </div>
         </div>
 
