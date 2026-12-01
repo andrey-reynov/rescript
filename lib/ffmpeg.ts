@@ -302,7 +302,9 @@ export type VideoExportResolution = "original" | "720" | "1080" | "2160";
 /** Container / codec presets for audio-only export. */
 export type AudioExportFormat = "m4a" | "mp3" | "wav";
 
+export type MediaExportStage = 'Loading media engine'|'Preparing media'|'Preparing captions'|'Rendering video'|'Rendering audio'|'Finalizing file';
 export interface VideoExportOptions {
+  onStage?: (stage:MediaExportStage)=>void;
   captions?: import("./caption-burn").CaptionBurn;
   /** When false, render a silent video (source has no audio track). */
   withAudio?: boolean;
@@ -311,6 +313,7 @@ export interface VideoExportOptions {
 }
 
 export interface AudioExportOptions {
+  onStage?: (stage:MediaExportStage)=>void;
   format?: AudioExportFormat;
 }
 
@@ -348,12 +351,15 @@ export async function exportVideo(
     format = "mp4",
     resolution = "original",
     captions,
+    onStage,
   }: VideoExportOptions = {}
 ): Promise<Blob> {
   if (keepRanges.length === 0) {
     throw new Error(en["error.nothingToExport"]);
   }
+  onStage?.('Loading media engine');
   const ffmpeg = await getFFmpeg();
+  onStage?.('Preparing media');
   const input = await ensureInput(ffmpeg, file);
   const out = format === "webm" ? "output.webm" : "output.mp4";
   const scale = scaleFilter(resolution);
@@ -387,11 +393,11 @@ export async function exportVideo(
   const progressHandler = ({ time }: { progress: number; time: number }) => {
     // `time` is the output timestamp in microseconds.
     const ratio = Math.min(1, time / 1e6 / Math.max(0.001, editedDuration));
-    onProgress((captions?0.1:0)+Math.max(0, ratio)*(captions?0.9:1));
+    onProgress(onStage?Math.max(0,ratio):(captions?0.1:0)+Math.max(0,ratio)*(captions?0.9:1));
   };
   ffmpeg.on("progress", progressHandler);
   try {
-    if(captions){const {prepareCaptionImages}=await import('./caption-burn');captionFiles=await prepareCaptionImages(captions,editedDuration,(name,data)=>ffmpeg.writeFile(name,data),n=>onProgress(n*.1));}
+    if(captions){onStage?.('Preparing captions');const {prepareCaptionImages}=await import('./caption-burn');captionFiles=await prepareCaptionImages(captions,editedDuration,(name,data)=>ffmpeg.writeFile(name,data),n=>onProgress(onStage?n:n*.1));}
     const codecArgs =
       format === "webm"
         ? [
@@ -410,6 +416,7 @@ export async function exportVideo(
             "-movflags", "+faststart",
           ];
 
+    onStage?.('Rendering video');onProgress(captions && !onStage ? 0.1 : 0);
     const code = await execWithWatchdog(ffmpeg, [
       ...(captions?["-threads","2"]:[]),
       "-i", input,
@@ -422,6 +429,7 @@ export async function exportVideo(
       "-y", out,
     ]);
     if (code !== 0) throw new Error(en["error.videoExport"]);
+    onStage?.('Finalizing file');
     const data = (await ffmpeg.readFile(out)) as Uint8Array;
     await ffmpeg.deleteFile(out);
     const buf = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
@@ -446,12 +454,14 @@ export async function exportAudio(
   keepRanges: TimeRange[],
   editedDuration: number,
   onProgress: (ratio: number) => void,
-  { format = "m4a" }: AudioExportOptions = {}
+  { format = "m4a", onStage }: AudioExportOptions = {}
 ): Promise<Blob> {
   if (keepRanges.length === 0) {
     throw new Error(en["error.nothingToExport"]);
   }
+  onStage?.('Loading media engine');
   const ffmpeg = await getFFmpeg();
+  onStage?.('Preparing media');
   const input = await ensureInput(ffmpeg, file);
   const out =
     format === "mp3" ? "output.mp3" : format === "wav" ? "output.wav" : "output.m4a";
@@ -481,6 +491,7 @@ export async function exportAudio(
           ? ["-c:a", "pcm_s16le"]
           : ["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"];
 
+    onStage?.('Rendering audio');onProgress(0);
     const code = await execWithWatchdog(ffmpeg, [
       "-i", input,
       "-filter_complex", filter,
@@ -489,6 +500,7 @@ export async function exportAudio(
       "-y", out,
     ]);
     if (code !== 0) throw new Error(en["error.audioExport"]);
+    onStage?.('Finalizing file');
     const data = (await ffmpeg.readFile(out)) as Uint8Array;
     await ffmpeg.deleteFile(out);
     const buf = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);

@@ -1,11 +1,12 @@
 "use client";
 import Dropdown from './Dropdown';
+import ExportProgress from './ExportProgress';
 import {sourceCaptions,editedCaptions,captionFps,captionFile,captionIntervals} from '@/lib/captions';
 import {captionFontAvailable,prepareCaptionTitles} from '@/lib/caption-render';
 import {downloadTimelineBlob,supportsCaptionTitles} from '@/lib/serializeTimeline';
 import { isReferencedMedia, readReferencedMedia } from "@/lib/media-input";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Captions,
   Clapperboard,
@@ -93,7 +94,6 @@ export default function ExportDialog() {
   const [captionRate,setCaptionRate]=useState('30');
   const speakers = useEditorStore((s) => s.speakers);
   const hasAudioTrack = useEditorStore((s) => s.hasAudio);
-  const status = useEditorStore((s) => s.status);
   const setStatus = useEditorStore((s) => s.setStatus);
   const exportUrl = useEditorStore((s) => s.exportUrl);
   const setExportUrl = useEditorStore((s) => s.setExportUrl);
@@ -115,7 +115,9 @@ export default function ExportDialog() {
   },[sourceAudio,audioMode,timelineFormat]);
   const isAudioProject = mediaKind === "audio";
   const editableCaptions=!audioPlan.error&&supportsCaptionTitles(timelineFormat,{withVideo:!isAudioProject,withAudio:hasAudioTrack,sourceAudio:sourceAudio??undefined,audioExportMode:audioMode});
-  const [readingSource,setReadingSource]=useState(false);
+  const [exporting,setExporting]=useState(false);
+  const exportLock=useRef(false);
+  const [exportStage,setExportStage]=useState('Reading media');
   const [tab, setTab] = useState<ExportTab>("video");
   const [videoFormat, setVideoFormat] = useState<VideoExportFormat>("mp4");
   const [resolution, setResolution] = useState<VideoExportResolution>("original");
@@ -126,7 +128,7 @@ export default function ExportDialog() {
   const [timelineFrameRate, setTimelineFrameRate] =
     useState<TimelineFrameRate>("30");
   const [timelineBusy, setTimelineBusy] = useState(false);
-  const [progress, setProgress] = useState(0);
+  const [progress, setProgress] = useState<number|null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const cuts = useCutRanges();
@@ -141,7 +143,6 @@ export default function ExportDialog() {
   );
   const aafOverCap =
     timelineFormat === "aaf" && keepRangeCount > AAF_MAX_CLIPS;
-  const exporting = status === "exporting";
   const dialogBusy = exporting || timelineBusy;
   const hasWords = words.length > 0;
 
@@ -236,17 +237,17 @@ export default function ExportDialog() {
   );
 
   const startMediaExport = useCallback(async () => {
-    if (!videoFile) return;
+    if (!videoFile || exportLock.current) return;
     if (activeTab === "video" && isAudioProject) return;
     if (activeTab === "audio" && !hasAudioTrack) return;
 
+    exportLock.current=true;setExporting(true);
     setError(null);
-    setProgress(0);
+    setProgress(null);setExportStage("Reading media");
     setStatus("exporting");
     try {
-      setReadingSource(isReferencedMedia(videoFile));
       const input=isReferencedMedia(videoFile)?await readReferencedMedia(videoFile,setProgress):videoFile;
-      setReadingSource(false);setProgress(0);
+      const onStage=(stage:string)=>{setExportStage(stage);setProgress(null);};
       const rawKeeps = getKeepRanges(cuts, duration);
       const fps=captionFps(captionRate);
       const keeps=activeTab==='video'&&burnCaptions?rawKeeps.map(r=>({start:Math.round(r.start*fps)/fps,end:(Math.round(r.start*fps)+Math.round((r.end-r.start)*fps))/fps})).filter(r=>r.end>r.start):rawKeeps;
@@ -256,9 +257,11 @@ export default function ExportDialog() {
         activeTab === "audio"
           ? await exportAudio(input, keeps, editedDuration, setProgress, {
               format: audioFormat,
+              onStage,
             })
           : await exportVideo(input, keeps, exportDuration, setProgress, {
               withAudio: hasAudioTrack,
+              onStage,
               format: videoFormat,
               resolution,
               captions:burnCaptions?{cues:editedCaptions(captionCues,rawKeeps,fps),settings:captionSettings,width:video?.videoWidth||1920,height:video?.videoHeight||1080,fps}:undefined,
@@ -275,6 +278,7 @@ export default function ExportDialog() {
       reportError(err, `export-${activeTab}`);
       setError(err instanceof Error ? err.message : en["error.export"]);
     } finally {
+      exportLock.current=false;setExporting(false);
       setStatus("ready");
     }
   }, [
@@ -427,7 +431,8 @@ export default function ExportDialog() {
       onClick={() => !dialogBusy && setOpen(false)}
     >
       <div
-        className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl dark:bg-zinc-900 dark:shadow-black/50"
+        role="dialog" aria-modal="true" aria-label={t("export.title")} aria-busy={dialogBusy}
+        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl dark:bg-zinc-900 dark:shadow-black/50"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between">
@@ -442,6 +447,8 @@ export default function ExportDialog() {
             <X size={16} />
           </button>
         </div>
+
+        {exporting&&<ExportProgress stage={exportStage} progress={progress}/>}
 
         <div
           className="mb-5 grid grid-cols-5 gap-0.5 rounded-xl bg-zinc-100 p-0.5 dark:bg-zinc-800"
@@ -629,32 +636,14 @@ export default function ExportDialog() {
         )}
 
         {error && (
-          <p className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600 dark:border-red-900/30 dark:bg-red-950/30 dark:text-red-900">
+          <p role="alert" className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600 dark:border-red-900/30 dark:bg-red-950/30 dark:text-red-900">
             {f(localizeRuntimeMessage(error, t))}
           </p>
         )}
 
         {(activeTab === "video" || activeTab === "audio") &&
           (exporting ? (
-            <div>
-              <div className="mb-2 flex items-center justify-between text-sm">
-                <span className="font-medium text-zinc-700 dark:text-zinc-200">
-                  {readingSource?f("Reading media"):t("export.rendering")}
-                </span>
-                <span className="tabular-nums text-zinc-400 dark:text-zinc-500">
-                  {Math.round(progress * 100)}%
-                </span>
-              </div>
-              <div className="h-2 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
-                <div
-                  className="h-full rounded-full bg-neutral-500 transition-[width] duration-300 dark:bg-neutral-400"
-                  style={{ width: `${progress * 100}%` }}
-                />
-              </div>
-              <p className="mt-3 text-xs text-zinc-400 dark:text-zinc-500">
-                {t("export.encodingHelp")}
-              </p>
-            </div>
+            null
           ) : exportUrl ? (
             <div className="flex flex-col gap-2">
               <a

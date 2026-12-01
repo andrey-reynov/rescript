@@ -3,6 +3,17 @@ import {ru} from './messages/ru';
 import type {UiLocale} from './locales';
 /** Copy added by the fork. Other locales retain English until translated. */
 export const forkRussian={
+"Loading media engine":"Загрузка движка",
+"Preparing media":"Подготовка видео",
+"Preparing captions":"Подготовка субтитров",
+"Rendering video":"Кодирование видео",
+"Rendering audio":"Кодирование аудио",
+"Finalizing file":"Подготовка файла",
+"Elapsed: {seconds}s":"Прошло: {seconds} с",
+"Export progress":"Прогресс экспорта",
+"Percentage is unavailable for this stage.":"Для этого этапа процент недоступен.",
+"Progress applies to the current stage.":"Процент относится к текущему этапу.",
+
 "Background processing":"Фоновая обработка",
 "Stopping…":"Остановка…",
 "Stop processing":"Остановить обработку",

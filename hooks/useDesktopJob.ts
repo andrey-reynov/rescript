@@ -47,12 +47,12 @@ export function useDesktopJob() {
         const running=job.status==='running';
         const stopped=job.status==='paused'||job.status==='error';
         useEditorStore.setState({
-          status:job.status==='complete'||reviewable?'ready':stopped?'error':running?'transcribing':'preparing',
+          status:latest.status==='exporting'?'exporting':job.status==='complete'||reviewable?'ready':stopped?'error':running?'transcribing':'preparing',
           error:stopped?job.message:null,
           progress:{message:job.progress?.message??job.message,value:running?(job.completed.length+(job.progress?.value??0))/Math.max(1,job.total):job.progress?.value??null},
           partialText:job.completed.length?`${job.completed.length} of ${job.total} batches saved.`:''
         });
-      }catch(error){if(current())useEditorStore.getState().setError(error instanceof Error?error.message:'Could not reconnect to transcription.');}
+      }catch(error){if(current()){const message=error instanceof Error?error.message:'Could not reconnect to transcription.';useEditorStore.setState(s=>({error:message,status:s.status==='exporting'?'exporting':'error'}));}}
       finally{syncing=false;if(again){again=false;void sync();}}
     };
     void sync();const unsubscribe=api.onChanged(id=>{if(id===projectId)void sync();});
