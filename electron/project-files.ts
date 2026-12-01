@@ -349,10 +349,11 @@ export class ProjectFiles {
 
   addVersions(id:string,entries:NewTimelineVersion[],sourceMedia:SourceReference,sourceDuration:number):Promise<ProjectDocument>{
     return this.versionMutation(id,doc=>{
-      if(doc.media.fingerprint!==sourceMedia.fingerprint||doc.media.size!==sourceMedia.size||doc.data.duration!==sourceDuration)throw Error('These versions belong to a different source media.');
+      if(doc.media.fingerprint!==sourceMedia.fingerprint||doc.media.size!==sourceMedia.size||!Number.isFinite(sourceDuration)||Math.abs(doc.data.duration-sourceDuration)>=0.001)throw Error('These versions belong to a different source media.');
       if(!Array.isArray(entries)||!entries.length)throw Error('Choose at least one timeline version.');
+      if(entries.some(entry=>!entry.data||entry.data.mediaKind!==doc.data.mediaKind||!Number.isFinite(entry.data.duration)||Math.abs(entry.data.duration-doc.data.duration)>=0.001))throw Error('These versions belong to a different source media.');
       const now=Date.now();
-      const added:TimelineVersion[]=entries.map(entry=>({id:randomUUID(),name:this.versionName(entry.name),createdAt:now,updatedAt:now,revision:1,data:{...structuredClone(entry.data),id:doc.id,name:doc.data.name},origin:entry.origin?structuredClone(entry.origin):undefined}));
+      const added:TimelineVersion[]=entries.map(entry=>({id:randomUUID(),name:this.versionName(entry.name),createdAt:now,updatedAt:now,revision:1,data:{...structuredClone(entry.data),id:doc.id,name:doc.data.name,duration:doc.data.duration},origin:entry.origin?structuredClone(entry.origin):undefined}));
       return {...doc,versions:[...doc.versions!,...added],activeVersionId:added[added.length-1].id};
     });
   }

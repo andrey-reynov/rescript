@@ -13,3 +13,5 @@ Opening a format-1 project does not rewrite it. It exposes a stable `original` v
 Writes are serialized and atomic at the project-file boundary. Each mutation preserves a recovery snapshot first. The summary file and library are derived metadata, and existing repair paths reconstruct stale summaries from the authoritative project file.
 
 Validation: `tests/project-versions-test.ts` covers legacy read/migration, state isolation, late saves, restart, source mismatch, independent Save As, deletion, and recovery. `tests/project-files-test.ts` covers the original project persistence and relinking behavior.
+
+The local agent CLI accepts both project formats. Inspect, transcript, validation, evidence and timeline export operate on the saved active version. A CLI-created independent draft includes only that selected timeline and records its source project/version/revision. Select and save another version in the application before requesting a different CLI view.
