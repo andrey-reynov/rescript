@@ -4,6 +4,7 @@ import {promises as fs} from 'node:fs';
 import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {atomicJson,type ProjectDocument} from './project-files';
+import {activeTimelineVersionId,getProjectVersions} from '../lib/project-versions';
 import {applyCutProposals,readableAgentTranscript,validateAgentInstructions,emptyAgentInstructions,type CutProposal} from '../lib/agent-handoff';
 
 export const AGENT_HANDOFF_GUIDE = `ReScript external editing handoff — version 2
@@ -29,7 +30,7 @@ A transcript gap is not proof of silence or boring gameplay. Without video evide
 Retain setup/action/outcome and natural speech boundaries. Existing manual cuts must not be restored.
 Use snapshot.data.words IDs and ORIGINAL source seconds; readableTranscript is only a reading aid.
 No API, account, installation or application execution is necessary to edit the proposals array.
-ReScript validates the returned file and opens an independent draft. Only active mark proposals skip media during preview and export. Review regions retain footage; corrections change captions only; groups change presentation only. The creator can undo a decision independently of thumbs/comments.
+ReScript validates the returned file and adds a new timeline version to a matching project, or opens an independent project when the creator chooses that option. Only active mark proposals skip media during preview and export. Review regions retain footage; corrections change captions only; groups change presentation only. The creator can undo a decision independently of thumbs/comments.
 Corrections have before/after provenance and can be undone separately from feedback. On later export, read the new snapshot and current feedback; never reuse stale word text. Use concise evidence and continuation notes, not hidden chain-of-thought.
 `;
 export interface AgentPackage {
@@ -42,13 +43,18 @@ const digest=(doc:ProjectDocument)=>createHash('sha256').update(JSON.stringify(d
 export async function exportAgentPackage(doc:ProjectDocument,cacheFolder:string,output:string):Promise<AgentPackage> {
   validateAgentProjectMetadata(doc.data);
   validateAgentInstructions(doc.data.agentInstructions??emptyAgentInstructions(),doc.data.duration);
-  const snapshot=structuredClone(doc), packageId=randomUUID();
+  // Only the selected edit is sent, never all other versions in the project.
+  const selected=getProjectVersions(doc).find(v=>v.id===activeTimelineVersionId(doc))!;
+  const snapshot:ProjectDocument={format:'rescript-project',version:1,id:doc.id,createdAt:doc.createdAt,updatedAt:doc.updatedAt,revision:doc.revision,media:structuredClone(doc.media),data:structuredClone(doc.data)};
+  snapshot.data.agentExportSource={projectId:doc.id,versionId:selected.id,revision:selected.revision};
+  const packageId=randomUUID();
   const bundle:AgentPackage={format:'rescript-ai',version:2,packageId,snapshotHash:digest(snapshot),instructions:AGENT_HANDOFF_GUIDE,snapshot,readableTranscript:readableAgentTranscript(snapshot.data),proposals:[],responseNotes:''};
   await atomicJson(path.join(cacheFolder,`${packageId}.json`),bundle);
   await atomicJson(output,bundle);
   return bundle;
 }
-export async function importAgentPackage(file:string,cacheFolder:string):Promise<ProjectDocument> {
+export interface ValidatedAgentImport {doc:ProjectDocument;packageId:string;resultHash:string;sourceProjectId:string;sourceVersionId?:string;sourceRevision:number;}
+export async function validateAgentPackage(file:string,cacheFolder:string):Promise<ValidatedAgentImport> {
   const stat=await fs.stat(file);if(stat.size>128*1024*1024)throw Error('Agent package exceeds 128 MB.');
   const incoming=JSON.parse(await fs.readFile(file,'utf8')) as AgentPackage;
   if(incoming?.format!=='rescript-ai'||![1,2].includes(incoming.version)||typeof incoming.packageId!=='string'||!/^[a-f0-9-]{36}$/.test(incoming.packageId))throw Error('Invalid AI project package.');
@@ -66,8 +72,15 @@ export async function importAgentPackage(file:string,cacheFolder:string):Promise
   doc.id=id;doc.data.id=id;doc.createdAt=now;doc.updatedAt=now;doc.revision=1;
   doc.data.name+=' — Agent draft';
   doc.data.agentResponseNotes=incoming.responseNotes;
-  doc.data.agentDraftSource={packageId:incoming.packageId,projectId:original.snapshot.id,revision:original.snapshot.revision};
+  const exportSource=original.snapshot.data.agentExportSource as {versionId?:string;revision?:number}|undefined;
+  const resultHash=createHash('sha256').update(JSON.stringify({proposals:incoming.proposals,responseNotes:incoming.responseNotes})).digest('hex');
+  doc.data.agentDraftSource={packageId:incoming.packageId,projectId:original.snapshot.id,versionId:exportSource?.versionId,revision:exportSource?.revision??original.snapshot.revision,resultHash};
   // A completed transcript snapshot is editable without restarting a background job.
   doc.data.transcriptionComplete=true;
-  return doc;
+  // Legacy bundles can contain a v2 document. Keep only the edited active snapshot.
+  delete doc.versions;delete doc.activeVersionId;doc.version=1;
+  return {doc,packageId:incoming.packageId,resultHash,sourceProjectId:original.snapshot.id,sourceVersionId:exportSource?.versionId,sourceRevision:exportSource?.revision??original.snapshot.revision};
+}
+export async function importAgentPackage(file:string,cacheFolder:string):Promise<ProjectDocument> {
+  return (await validateAgentPackage(file,cacheFolder)).doc;
 }
